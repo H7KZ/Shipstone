@@ -23,20 +23,20 @@ so that only jobs of that environment see it.
 
 | Secret | Where to create it | Rights to give |
 |---|---|---|
-| `MODRINTH_TOKEN` | modrinth.com → Settings → Personal access tokens → New | Read projects, Read versions, Create versions, Write versions, Write projects. Set an expiry. |
+| `MODRINTH_TOKEN` | modrinth.com → Settings → Personal access tokens → New | Read user data, Read projects, Read versions, Create versions, Write versions, Write projects. Set an expiry. |
 | `HANGAR_API_KEY` | hangar.papermc.io → your avatar → Settings → API keys | `create_version`, `edit_page`, limited to this project |
 | `CURSEFORGE_TOKEN` | authors.curseforge.com → account → API tokens (older page: legacy.curseforge.com/account/api-tokens) | CurseForge has no scopes: the token can upload to all your projects |
 | `DISCORD_WEBHOOK` (optional) | Discord channel → Edit → Integrations → Webhooks → New → Copy URL | posts to that one channel |
 
 If a site's menu has moved, its help page is the authority; the rights to give stay the same. Note the expiry dates:
-an expired token fails the release with `HTTP 401`, and nothing is half published.
+a missing, wrong or expired token stops the release before
+anything is published. A token that lacks a right shows only at upload, when other stores may already be published:
+fix the token and run the release again.
 
 Remove store tokens that were saved as plain **repository** secrets once the environment holds them.
 
 ## 3. Once
 
-- `PROOFSTONE_ACCEPT_EULA=true` as a repository **variable**, only if your server tests need it and you accept
-  https://aka.ms/MinecraftEULA.
 - A Modrinth project that publishes by itself should mention automated or AI-assisted page text if Modrinth's content
   rules require it for yours; read https://modrinth.com/legal/rules once.
 

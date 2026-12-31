@@ -31,10 +31,10 @@ export async function startMock() {
         },
         hangar: { project: { name: 'MyPlugin', description: 'Summary.', category: 'gameplay' }, page: '', versions: new Map(), pages: [] },
         curseforge: { files: [], moderated: false, nextId: 10450000, updates: [] },
-        github: { checks: {}, releases: [], issues: [], nextId: 1, assets: new Map(), head: 'c0', commits: new Map(), trees: new Map(), refs: new Map(), pulls: [], files: {} },
-        spigot: { id: 110741, title: 'MyPlugin', tag: 'Summary.', current_version: '0.0.1', supported_minecraft_versions: ['26.3'] },
+        github: { releases: [], issues: [], nextId: 1, assets: new Map(), head: 'c0', commits: new Map(), trees: new Map(), refs: new Map(), pulls: [], files: {} },
+        spigot: { id: 100001, title: 'MyPlugin', tag: 'Summary.', current_version: '0.0.1', supported_minecraft_versions: ['26.3'] },
         fill: { '26.3': 'STABLE' },
-        fabric: [], neoforge: [], discord: [], dead: new Set(),
+        fabric: [], neoforge: [], discord: [], dead: new Set(), badTokens: new Set(),
     }
     const requests = []
     const faults = []
@@ -142,20 +142,22 @@ export async function startMock() {
         const json = type.startsWith('application/json') && body.length ? JSON.parse(body) : undefined
         const form = type.startsWith('multipart/') ? await parts(body, type) : undefined
         let m
-        if (host === 'api.github.com' && /\/actions\/runs$/.test(path)) {
-            const all = store.github.workflowRuns ?? []
-            return [200, { total_count: all.length, workflow_runs: Number(url.searchParams.get('page') ?? 1) === 1 ? all : [] }]
-        }
-        if (host === 'api.github.com' && /\/check-runs$/.test(path)) {
-            const all = store.github.checks[path.split('/').at(-2)] ?? []
+        if (host === 'api.github.com' && /\/actions\/runs(\/\d+\/jobs)?$/.test(path)) {
+            const runs = Object.values(store.github.runs ?? {}).flat()
+            const id = /\/runs\/(\d+)\/jobs$/.exec(path)?.[1]
+            const all = id ? runs.find((r) => r.id === Number(id)).jobs
+                : (store.github.runs?.[url.searchParams.get('head_sha')] ?? []).map(({ jobs, ...run }) => run)
             const page = Number(url.searchParams.get('page') ?? 1)
-            return [200, { total_count: all.length, check_runs: all.slice((page - 1) * 100, page * 100) }]
+            return [200, { total_count: all.length, [id ? 'jobs' : 'workflow_runs']: all.slice((page - 1) * 100, page * 100) }]
         }
+        const guarded = method !== 'GET' || path === '/v2/user' || host === 'dev.bukkit.org'
+        if (store.badTokens.has(host) && guarded) return [401, {}]
         if (host === 'api.github.com' || host === 'uploads.github.com') return github(method, path, url.searchParams, json, body)
 
         if (host === 'api.modrinth.com') {
             const s = store.modrinth
             const version = (id) => s.versions.find((v) => v.id === id)
+            if (path === '/v2/user') return headers.authorization ? [200, { id: 'USER1' }] : [401, {}]
             if (path === '/v2/tag/game_version') return [200, GAME.map((v) => ({ version: v }))]
             if (path === '/v2/tag/loader') return [200, ['bukkit', 'spigot', 'paper', 'purpur', 'folia', 'fabric', 'neoforge'].map((name) => ({ name }))]
             if (method === 'POST' && path === '/v2/version') {

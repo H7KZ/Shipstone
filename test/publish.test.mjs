@@ -225,14 +225,6 @@ test('a jar of another version is refused', async (t) => {
     assert.equal(mock.requests.length, 0)
 })
 
-test('a missing token is a failure, and the other stores still get the release', async (t) => {
-    const { cli, store } = await setup(t)
-    const run = await cli(['publish'], { extraEnv: { HANGAR_API_KEY: '' } })
-    assert.equal(run.code, 1)
-    assert.match(run.text, /HANGAR_API_KEY is not set/)
-    assert.deepEqual(stored(store), { modrinth: 1, hangar: 0, curseforge: 1 })
-})
-
 test('an untested version a store does not know stops that store before upload', async (t) => {
     const { cli, mock } = await setup(t, { files: { 'supported-versions.json': '{"declared":["26.3","26.9"]}' } })
     const run = await cli(['publish'])

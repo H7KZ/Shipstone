@@ -188,17 +188,23 @@ async function checkVersions(ctx, artifacts, options) {
     const refused = []
     for (const { artifact } of artifacts) {
         for (const store of storesFor(ctx, artifact, options)) {
-            if (sent[`${store.id}:${artifact.id}`] || !ctx.env[store.token]) continue
+            if (sent[`${store.id}:${artifact.id}`]?.status === 'done') continue
+            if (!ctx.env[store.token]) {
+                refused.push(`${store.token} is not set`)
+                continue
+            }
             try {
+                await store.authorize?.(ctx)
                 const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
                 await keepsVersions(ctx, store, artifact, prepared, options)
             } catch (error) {
-                // Anything else concerns that store alone and is reported when its turn comes.
+                // A store that is only down concerns that store alone: it is retried when its turn comes.
                 if (error.lost) refused.push(error.message)
+                if (error.status === 401 || error.status === 403) refused.push(`${store.token} was refused: ${ctx.http.redact(error.message)}`)
             }
         }
     }
-    if (refused.length) throw new Error(`nothing was published: ${refused.join('; ')}`)
+    if (refused.length) throw new Error(`nothing was published: ${[...new Set(refused)].join('; ')}`)
 }
 
 async function send(ctx, store, item, state, options) {

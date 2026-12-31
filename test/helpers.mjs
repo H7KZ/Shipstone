@@ -51,8 +51,8 @@ export const CONFIG = {
         github: { repository: 'o/r' },
         modrinth: { project: 'my-plugin' },
         hangar: { project: 'MyPlugin', category: 'gameplay' },
-        curseforge: { projectId: 1481660, type: 'bukkit' },
-        spigot: { resourceId: 110741 },
+        curseforge: { projectId: 1000001, type: 'bukkit' },
+        spigot: { resourceId: 100001 },
     },
 }
 

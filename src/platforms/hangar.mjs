@@ -38,6 +38,10 @@ export const hangar = {
         return { platform, gameVersions }
     },
 
+    async authorize(ctx) {
+        await session(ctx)
+    },
+
     async claimed(ctx, artifact) {
         const headers = await reading(ctx)
         const newest = await ctx.http.find(`${API}/projects/${slug(ctx)}/latestrelease`, { headers: { ...headers, accept: '*/*' }, expect: 'text' })

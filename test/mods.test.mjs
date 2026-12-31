@@ -14,7 +14,7 @@ const config = {
         modrinth: { project: 'my-plugin' },
         curseforge: { projectId: 99, type: 'mod' },
         hangar: { project: 'MyPlugin' },
-        spigot: { resourceId: 110741 },
+        spigot: { resourceId: 100001 },
     },
 }
 const files = {

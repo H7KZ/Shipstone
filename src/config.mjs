@@ -62,8 +62,8 @@ export function loadConfig(root, file = CONFIG_FILE) {
     }
     need((config.listing?.gallery ?? []).every((g) => g.title && g.file), 'every "listing.gallery" entry needs "file" and "title"')
     const checks = config.requiredChecks
-    need(checks === undefined || (Array.isArray(checks) && checks.every((c) => typeof c === 'string' && c.replace('*', ''))),
-        '"requiredChecks" is a list of check names')
+    need(checks === undefined || (Array.isArray(checks) && checks.every((c) => typeof c === 'string' && c && !c.includes('*'))),
+        '"requiredChecks" is a list of exact job names, e.g. "e2e / e2e paper@26.3"; there are no wildcards')
     const platforms = config.platforms ?? {}
     need(!platforms.modrinth || platforms.modrinth.project, 'platforms.modrinth needs "project"')
     need(!platforms.hangar || /^[A-Za-z0-9_-]+$/.test(platforms.hangar.project ?? ''), 'platforms.hangar needs "project"')

@@ -1,5 +1,7 @@
 # Shipstone
 
+> New: tested against mock stores, not yet used for a real upload.
+
 Merge a pull request; your Minecraft plugin or mod is released to GitHub, Modrinth, Hangar and CurseForge. A weekly
 job says where the store pages have drifted from your repository, and a new Minecraft version is listed only after your
 tests are green on it. No dependencies, Node 22 or newer.
@@ -67,8 +69,10 @@ tests are green on it. No dependencies, Node 22 or newer.
 ## Develop
 
 ```bash
-node --test "test/*.test.mjs"
+npm test
 node scripts/mutations.mjs
 ```
 
 [How it is tested](docs/TESTING.md). [Security](SECURITY.md). MIT.
+
+Not affiliated with or endorsed by Mojang, Microsoft, Modrinth, PaperMC/Hangar, CurseForge or SpigotMC.

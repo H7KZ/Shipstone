@@ -111,7 +111,6 @@ jobs:
     permissions:
       contents: write
       issues: write
-      checks: read
       actions: read
     env:
       GITHUB_TOKEN: ${{ github.token }}

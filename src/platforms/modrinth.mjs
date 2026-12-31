@@ -36,6 +36,11 @@ export const modrinth = {
         return { projectId: (await project(ctx)).id, gameVersions, dependencies }
     },
 
+    /** Public reads ignore a bad token, so ask something only its owner may see. */
+    async authorize(ctx) {
+        await ctx.http.request('GET', `${API}/user`, { headers: auth(ctx) })
+    },
+
     /** The game versions of the newest listed file for the same loaders. */
     async claimed(ctx, artifact) {
         const own = labels(ctx, artifact).number
