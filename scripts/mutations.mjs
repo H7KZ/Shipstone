@@ -45,10 +45,17 @@ MUTATIONS.push(
     ['a hand-made release is added to', 'src/publish.mjs', 'if (release && !release.draft && !github.readState(release.body)) {', 'if (false) {'],
     ['verify looks for the rebuilt file', 'src/cli.mjs', 'await releasedFiles(ctx, loadArtifacts(ctx, publishOptions))', 'loadArtifacts(ctx, publishOptions)'],
     ['a stale draft keeps its commit', 'src/publish.mjs', 'if (release?.draft && sha && release.target_commitish !== sha) {', 'if (false) {'],
-    ['a tag on another commit is accepted', 'src/publish.mjs', 'if (tagged && sha && tagged !== sha) {', 'if (false) {'],
+    ['a tag on another commit is accepted', 'src/publish.mjs', 'const elsewhere = Boolean(tagged && sha && tagged !== sha)', 'const elsewhere = false'],
     ['a hand-made draft is deleted', 'src/publish.mjs', 'if (!state || Object.keys(state.entries).length) {', 'if (false) {'],
     ['superseded runs still count', 'src/gate.mjs', 'return checks.filter((c) => !old.has(c.check_suite?.id))', 'return checks'],
     ['one name hides the other workflow', 'src/gate.mjs', 'const key = `${run.check_suite?.id} ${run.name}`', 'const key = run.name'],
+    ['a listing may shrink', 'src/publish.mjs', 'if (prepared.gameVersions.length < before) {', 'if (false) {'],
+    ['the switch is not needed', 'src/cli.mjs', "fewerVersions: values['fewer-versions'] === 'allow'", 'fewerVersions: true'],
+    ['the previous release is forgotten', 'src/publish.mjs', 'return Math.max(live?.length ?? 0, recorded?.length ?? 0)', 'return live?.length ?? 0'],
+    ['a red declared version is called unlisted', 'src/watch.mjs', 'const kept = gameVersionsOf(ctx).includes(version)', 'const kept = false'],
+    ['an unsigned record is trusted', 'src/publish.mjs', 'if (mine.length && !mine.some(', 'if (false && !mine.some('],
+    ['a draft may be published under a foreign tag', 'src/publish.mjs', 'if (elsewhere && (!release || release.draft)) {', 'if (elsewhere && !release) {'],
+    ['a new file joins a release of another commit', 'src/publish.mjs', 'if (elsewhere) throw new Error(', 'if (false) throw new Error('],
     ['CI publishes without the GitHub state', 'src/publish.mjs', 'if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw', 'if (false) throw'],
 )
 

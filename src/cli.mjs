@@ -16,7 +16,7 @@ export const HELP = `${NAME} ${VERSION} - one release for every Minecraft store
 
   status                      is there a release to make?
   plan                        the exact requests a release would send (writes nothing)
-  publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--checks-wait MINUTES]
+  publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--fewer-versions allow] [--checks-wait MINUTES]
                               in Actions, only once "requiredChecks" are green on the commit
   verify [--wait MINUTES]     do all stores show this version with the right file?
   prepare [--write | --pr --base BRANCH]   the next release: version, changelog, pull request
@@ -41,7 +41,7 @@ const STARTER = {
 
 const options = {
     root: { type: 'string', default: '.' }, config: { type: 'string' }, release: { type: 'string' },
-    expect: { type: 'string' }, only: { type: 'string' }, skip: { type: 'string' }, retry: { type: 'string' },
+    expect: { type: 'string' }, only: { type: 'string' }, skip: { type: 'string' }, retry: { type: 'string' }, 'fewer-versions': { type: 'string' },
     wait: { type: 'string', default: '0' }, write: { type: 'boolean' }, pr: { type: 'boolean' }, base: { type: 'string' },
     out: { type: 'string' }, in: { type: 'string' }, 'dry-run': { type: 'boolean' }, version: { type: 'string' },
     result: { type: 'string' }, tag: { type: 'string' }, 'paper-build': { type: 'string' }, 'run-url': { type: 'string' },
@@ -103,7 +103,7 @@ export async function run(argv, { env = process.env, log = console.log, httpOpti
         return 0
     }
     const ctx = createContext({ root: values.root, config: values.config, env, log, version: values.release, httpOptions })
-    const publishOptions = { ...publishDefaults, only: many(values.only), skip: many(values.skip), retry: many(values.retry), expect: values.expect }
+    const publishOptions = { ...publishDefaults, only: many(values.only), skip: many(values.skip), retry: many(values.retry), expect: values.expect, fewerVersions: values['fewer-versions'] === 'allow' }
     if (values['checks-wait'] !== undefined) publishOptions.checksWaitMs = Number(values['checks-wait']) * 60_000
 
     switch (command) {

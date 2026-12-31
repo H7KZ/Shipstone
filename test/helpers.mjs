@@ -78,7 +78,7 @@ export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = 
         'shipwright.json': JSON.stringify(merged),
         'pom.xml': `<project><properties><revision>${version}</revision></properties></project>\n`,
         'CHANGELOG.md': `# Changelog\n\n## ${version} - 2026-12-31\n\n- a change\n\n## 1.1.0 - 2026-11-01\n\n- older\n`,
-        'supported-versions.json': JSON.stringify({ versions: ['26.3'] }),
+        'supported-versions.json': JSON.stringify({ declared: ['26.3'] }),
         'store/description.md': '# MyPlugin\n\nDoes things.',
         [`target/MyPlugin-${version}.jar`]: jar(version),
         ...files,

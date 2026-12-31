@@ -91,13 +91,13 @@ export function currentVersion(root, config) {
 
 export const tagFor = (config, version) => config.tag.replace('{version}', version)
 
-/** The tested Minecraft versions: the only ones ever claimed as supported. */
+/** The Minecraft versions the maintainer declares supported. A new one is added only by a green run. */
 export function supportedVersions(root, config, artifact) {
     if (artifact?.gameVersions) return artifact.gameVersions
     const file = config.supportedVersions ?? 'supported-versions.json'
-    const list = JSON.parse(read(root, file)).versions
+    const list = JSON.parse(read(root, file)).declared
     if (!Array.isArray(list) || !list.length || !list.every((v) => /^\d+(\.\d+){1,2}$/.test(v))) {
-        throw new Error(`${file} must hold {"versions": ["1.21.11", ...]}`)
+        throw new Error(`${file} must hold {"declared": ["1.21.11", ...]}`)
     }
     return list
 }

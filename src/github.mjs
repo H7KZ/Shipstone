@@ -47,6 +47,8 @@ export async function ensureRelease(ctx, tag, name, body) {
     }
 }
 
+export const releases = async (ctx) => list(await gh(ctx).call('GET', '/releases?per_page=30'), 'releases')
+
 /** The commit a tag names, or undefined without such a tag. */
 export async function tagCommit(ctx, tag) {
     const { find, call } = gh(ctx)

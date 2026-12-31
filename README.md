@@ -21,10 +21,10 @@ tests are green on it. No dependencies, Node 22 or newer.
    ```
 
    Edit `shipwright.json` ([every key](docs/CONFIG.md), [examples](examples/)).
-2. **Tested versions.** Add `supported-versions.json`, listing only versions you have run:
+2. **Versions.** Add `supported-versions.json` with the versions you declare supported (new ones are added only after a green run):
 
    ```json
-   { "versions": ["1.21.10", "1.21.11"] }
+   { "declared": ["1.21.10", "1.21.11"] }
    ```
 3. **Changelog.** `CHANGELOG.md` with a `## 1.0.0` section for your current version, or let the release pull request
    write it.

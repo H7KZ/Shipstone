@@ -3,6 +3,7 @@
 //   2. write "sending" to the state, then send exactly once;
 //   3. an answer that proves nothing (timeout, 5xx, garbage) leaves "sending" behind, and it is only sent
 //      again when the store can be trusted to say "absent" and enough time has passed.
+import { createHmac } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WORK_DIR } from './brand.mjs'
@@ -49,6 +50,12 @@ export async function plan(ctx, options = {}) {
 async function ownRelease(ctx) {
     const sha = ctx.env.GITHUB_SHA
     let release = await github.findRelease(ctx, ctx.tag)
+    // GitHub ignores the target commit when the tag is already there, so ask before a draft is published too.
+    const tagged = await github.tagCommit(ctx, ctx.tag)
+    const elsewhere = Boolean(tagged && sha && tagged !== sha)
+    if (elsewhere && (!release || release.draft)) {
+        throw new Error(`the tag ${ctx.tag} already points at ${tagged.slice(0, 7)}, not at ${sha.slice(0, 7)}`)
+    }
     if (release && !release.draft && !github.readState(release.body)) {
         throw new Error(`${ctx.tag} was released without this tool; nothing is added to it`)
     }
@@ -62,13 +69,21 @@ async function ownRelease(ctx) {
         await github.gh(ctx).call('DELETE', `/releases/${release.id}`, { expect: 'none' })
         release = undefined
     }
-    if (release) return release
-    // GitHub ignores the target commit when the tag is already there.
-    const tagged = await github.tagCommit(ctx, ctx.tag)
-    if (tagged && sha && tagged !== sha) {
-        throw new Error(`the tag ${ctx.tag} already points at ${tagged.slice(0, 7)}, not at ${sha.slice(0, 7)}`)
+    release ??= await github.ensureRelease(ctx, ctx.tag, `${ctx.config.name} ${ctx.version}`, ctx.changelog)
+    return { release, elsewhere }
+}
+
+/**
+ * The release notes can be written by any job with "contents: write", so they cannot vouch for a file. The
+ * store tokens exist only in the publishing job: a signature made with them can.
+ */
+function signatures(ctx, name, sha256) {
+    const out = {}
+    for (const store of STORES) {
+        const key = ctx.config.platforms[store.id] && ctx.env[store.token]
+        if (key) out[store.id] = createHmac('sha256', key).update([github.repository(ctx), ctx.tag, name, sha256].join('\n')).digest('hex')
     }
-    return github.ensureRelease(ctx, ctx.tag, `${ctx.config.name} ${ctx.version}`, ctx.changelog)
+    return out
 }
 
 /** 6: what was released first is the file every later question is about. */
@@ -97,10 +112,11 @@ async function openState(ctx, artifacts) {
         return { data, save: async () => workFile(ctx, name, JSON.stringify(data, null, 2)), finish: async () => {} }
     }
 
-    let release = await ownRelease(ctx)
+    let { release, elsewhere } = await ownRelease(ctx)
     const present = await github.assets(ctx, release.id)
     const data = github.readState(release.body) ?? { entries: {} }
     data.assets ??= {}
+    data.signed ??= {}
     const save = async () => {
         release = await github.patchRelease(ctx, release.id, { body: github.writeState(release.body, data) })
     }
@@ -112,8 +128,10 @@ async function openState(ctx, artifacts) {
             asset = undefined
         }
         if (!asset) {
+            if (elsewhere) throw new Error(`${ctx.tag} was released from another commit; no newly built file is added to it`)
             // Written down first, so a run that stops after the upload still recognises its own file.
             data.assets[name] = sha256
+            data.signed[name] = signatures(ctx, name, sha256)
             await save()
             await github.uploadAsset(ctx, release.id, item.file)
         } else if (asset.digest !== `sha256:${sha256}`) {
@@ -123,6 +141,11 @@ async function openState(ctx, artifacts) {
             }
             item.file = fileOf(name, await github.downloadAsset(ctx, asset))
             if (item.file.sha256 !== data.assets[name]) throw new Error(`${name} on the release is not the file first released`)
+            const mine = Object.entries(signatures(ctx, name, item.file.sha256))
+            if (mine.length && !mine.some(([store, signature]) => data.signed[name]?.[store] === signature)) {
+                throw new Error(`${name} on the release was not recorded by a job holding these store tokens (or all of them ` +
+                    'were replaced since). Compare it with what you released, then delete the release to publish a new build')
+            }
             checkJar(item.file.bytes, item.artifact.kind, ctx.version)
             ctx.log(`using the already released ${name}, not the rebuilt one`)
         }
@@ -130,6 +153,18 @@ async function openState(ctx, artifacts) {
     await save()
     if (release.draft) release = await github.patchRelease(ctx, release.id, { draft: false, prerelease: releaseType(ctx.version) !== 'release' })
     return { data, save, url: release.html_url }
+}
+
+/** How many Minecraft versions this listing claims today: asked from the store, and from our previous release. */
+async function claimedBefore(ctx, store, artifact, key) {
+    const live = await store.claimed?.(ctx, artifact)
+    let recorded
+    if (ctx.config.platforms.github) {
+        const releases = await github.releases(ctx)
+        const previous = releases.find((r) => !r.draft && r.tag_name !== ctx.tag && github.readState(r.body))
+        recorded = github.readState(previous?.body)?.entries[key]?.gameVersions
+    }
+    return Math.max(live?.length ?? 0, recorded?.length ?? 0)
 }
 
 async function send(ctx, store, item, state, options) {
@@ -146,7 +181,7 @@ async function send(ctx, store, item, state, options) {
     const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
     const found = await store.find(ctx, artifact, prepared, file)
     const done = async (id, result) => {
-        state.data.entries[key] = { status: 'done', id, file: file.sha256 }
+        state.data.entries[key] = { status: 'done', id, file: file.sha256, gameVersions: prepared.gameVersions }
         await state.save()
         return { key, result, id }
     }
@@ -162,6 +197,15 @@ async function send(ctx, store, item, state, options) {
         const age = Date.now() - entry.at
         if (age < (options.settleMs ?? SETTLE_MS)) {
             throw new Error(`an earlier upload got no answer; waiting ${Math.ceil((SETTLE_MS - age) / 60_000)} more minutes before trusting "absent"`)
+        }
+    }
+
+    // An artifact with its own "gameVersions" is a list somebody wrote for that file alone.
+    if (!artifact.gameVersions && !options.fewerVersions) {
+        const before = await claimedBefore(ctx, store, artifact, key)
+        if (prepared.gameVersions.length < before) {
+            throw new Error(`${store.id} lists ${before} Minecraft versions today and this release would list ${prepared.gameVersions.length}. ` +
+                'Add the missing ones to the supported versions, or publish with --fewer-versions allow if that is meant')
         }
     }
 

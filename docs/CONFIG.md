@@ -11,7 +11,7 @@ Unknown top-level and platform keys are errors. Paths stay inside the repository
 | `changelog` | Default `CHANGELOG.md`. |
 | `artifacts[]` | `id`, `path` (`{version}` allowed), `kind` (`plugin`, `fabric`, `neoforge`, `forge`), `loaders`; `environment` (`Server`, `Client`; mods on CurseForge), `gameVersions` (overrides the shared list). Empty for a project that only prepares releases. |
 | `requiredChecks` | Names of the checks that must be green on the released commit, e.g. `["test", "e2e / e2e *"]`. Required in Actions (with `checks: read` and `actions: read`); `[]` releases untested and says so. |
-| `supportedVersions` | File holding `{"versions": [...]}`, default `supported-versions.json`. |
+| `supportedVersions` | File holding `{"declared": [...], "tested": {...}}`, default `supported-versions.json`. `declared` is what every listing claims and is yours to edit; `tested` records the green runs that added a version. A red version is reported, never removed. A release that would list fewer versions than the store does today is refused (`--fewer-versions allow`). |
 | `java` | Java versions, listed on CurseForge mod files. |
 | `dependencies[]` | `name`, `required`, `modrinth` (slug), `curseforge` (slug), `url` (for Hangar). |
 | `listing` | `name`, `summary`, `description` (file), `links` (`source`, `issues`, `wiki`, `discord`), `license`, `icon`, `gallery[]` (`file`, `title`, `description`, `featured`), `overrides.<platform>`. |

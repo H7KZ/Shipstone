@@ -38,6 +38,14 @@ export const hangar = {
         return { platform, gameVersions }
     },
 
+    async claimed(ctx, artifact) {
+        const headers = await reading(ctx)
+        const newest = await ctx.http.find(`${API}/projects/${slug(ctx)}/latestrelease`, { headers: { ...headers, accept: '*/*' }, expect: 'text' })
+        if (!newest?.trim() || newest.trim() === labels(ctx, artifact).number) return undefined
+        const found = await ctx.http.find(`${API}/projects/${slug(ctx)}/versions/${encodeURIComponent(newest.trim())}`, { headers })
+        return found?.platformDependencies?.[platformOf(artifact)]
+    },
+
     async find(ctx, artifact, plan, file) {
         const { number } = labels(ctx, artifact)
         const headers = await reading(ctx)

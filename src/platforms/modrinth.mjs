@@ -36,6 +36,13 @@ export const modrinth = {
         return { projectId: (await project(ctx)).id, gameVersions, dependencies }
     },
 
+    /** The game versions of the newest listed file for the same loaders. */
+    async claimed(ctx, artifact) {
+        const own = labels(ctx, artifact).number
+        const newest = (await versions(ctx)).find((v) => v.version_number !== own && v.loaders?.some((l) => artifact.loaders.includes(l)))
+        return newest && list(newest.game_versions, 'modrinth version')
+    },
+
     async find(ctx, artifact, plan, file) {
         const all = await versions(ctx)
         const same = all.find((v) => v.files?.some((f) => f.hashes?.sha1 === file.sha1))

@@ -88,8 +88,10 @@ async function claimOnStores(ctx, version, tag, previouslyTested) {
                 notes.push(`${store.id}: file id unknown, add ${version} by hand`)
                 continue
             }
+            // The store replaces the list: what the file was uploaded with goes along.
+            const uploaded = state.entries[`${store.id}:${artifact.id}`].gameVersions ?? []
             try {
-                await store.addGameVersion(ctx, artifact, id, version, tested)
+                await store.addGameVersion(ctx, artifact, id, version, [...new Set([...tested, ...uploaded])])
                 notes.push(`${store.id}: ${version} added to ${artifact.id}`)
             } catch (error) {
                 notes.push(`${store.id}: FAILED ${ctx.http.redact(error.message)}`)
@@ -111,8 +113,11 @@ export async function record(ctx, { version, result, tag, paperBuild, runUrl, to
     if (!['green', 'red'].includes(result)) throw new Error('--result must be green or red')
     const key = `watch-${version}`
     if (result === 'red') {
+        const kept = gameVersionsOf(ctx).includes(version)
+            ? 'It is declared supported and stays listed: nothing is removed automatically, you decide.'
+            : 'Nothing is listed as supported.'
         await github.upsertIssue(ctx, key, `Minecraft ${version}: tests fail`,
-            `The tests are red on Minecraft ${version}. Nothing is listed as supported.\n\nReport: ${runUrl ?? '(local run)'}`)
+            `The tests are red on Minecraft ${version}. ${kept}\n\nReport: ${runUrl ?? '(local run)'}`)
         return { notes: ['issue kept open'], ok: true }
     }
     const prefix = ctx.config.tag.split('{version}')[0]
@@ -123,10 +128,10 @@ export async function record(ctx, { version, result, tag, paperBuild, runUrl, to
     // Read the branch, not the checkout: an earlier record of the same run has already committed to it.
     const current = await github.gh(ctx).call('GET', `/contents/${file}?ref=${encodeURIComponent(base)}`)
     const data = JSON.parse(Buffer.from(current.content, 'base64').toString('utf8'))
-    const previous = list(data.versions, file).slice()
+    const previous = list(data.declared, file).slice()
     const notes = []
-    if (!previous.includes(version)) {
-        data.versions = [...previous, version].sort(compareVersions)
+    if (!previous.includes(version) || !data.tested?.[version]) {
+        data.declared = [...new Set([...previous, version])].sort(compareVersions)
         data.tested = { ...data.tested, [version]: { paperBuild: Number(paperBuild) || undefined, release: tag, date: today ?? new Date().toISOString().slice(0, 10) } }
         const files = { [file]: `${JSON.stringify(data, null, 2)}\n` }
         const message = `chore: support Minecraft ${version}`

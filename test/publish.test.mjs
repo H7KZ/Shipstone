@@ -234,7 +234,7 @@ test('a missing token is a failure, and the other stores still get the release',
 })
 
 test('an untested version a store does not know stops that store before upload', async (t) => {
-    const { cli, mock } = await setup(t, { files: { 'supported-versions.json': '{"versions":["26.3","26.9"]}' } })
+    const { cli, mock } = await setup(t, { files: { 'supported-versions.json': '{"declared":["26.3","26.9"]}' } })
     const run = await cli(['publish'])
     assert.equal(run.code, 1)
     for (const platform of ['modrinth', 'hangar', 'curseforge']) assert.equal(mock.uploads(platform).length, 0)
