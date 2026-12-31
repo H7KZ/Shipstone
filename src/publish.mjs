@@ -60,17 +60,25 @@ async function ownRelease(ctx) {
         throw new Error(`${ctx.tag} was released without this tool; nothing is added to it`)
     }
     if (release?.draft && sha && release.target_commitish !== sha) {
-        // Only a draft of this tool that reached no store is made again. Anything else may hold notes or the
-        // record of what was uploaded, so a person decides.
-        const state = github.readState(release.body)
-        if (!state || Object.keys(state.entries).length) {
-            throw new Error(`a draft ${ctx.tag} from another commit exists, written by hand or already used; publish or delete it`)
-        }
-        await github.gh(ctx).call('DELETE', `/releases/${release.id}`, { expect: 'none' })
-        release = undefined
+        release = await adopt(ctx, release, sha)
     }
-    release ??= await github.ensureRelease(ctx, ctx.tag, `${ctx.config.name} ${ctx.version}`, ctx.changelog)
+    release ??= await github.ensureRelease(ctx, ctx.tag, `${ctx.config.name} ${ctx.version}`, github.writeState(ctx.changelog, { entries: {} }))
     return { release, elsewhere }
+}
+
+/**
+ * A draft an earlier commit left behind. Releases are never deleted: the draft keeps its notes and moves here,
+ * if it is this tool's, reached no store and holds only files it recorded itself. Those are built again.
+ */
+async function adopt(ctx, release, sha) {
+    const state = github.readState(release.body)
+    const present = state ? await github.assets(ctx, release.id) : []
+    const ours = (a) => a.state !== 'uploaded' || a.digest === `sha256:${state.assets?.[a.name]}`
+    if (!state || Object.keys(state.entries).length || !present.every(ours)) {
+        throw new Error(`a draft ${ctx.tag} from another commit exists, written by hand or already used; publish or delete it`)
+    }
+    for (const asset of present) await github.gh(ctx).call('DELETE', `/releases/assets/${asset.id}`, { expect: 'none' })
+    return github.patchRelease(ctx, release.id, { target_commitish: sha })
 }
 
 /**
@@ -155,16 +163,42 @@ async function openState(ctx, artifacts) {
     return { data, save, url: release.html_url }
 }
 
-/** How many Minecraft versions this listing claims today: asked from the store, and from our previous release. */
-async function claimedBefore(ctx, store, artifact, key) {
+/** Refuses a release that would drop a Minecraft version the listing claims today. */
+async function keepsVersions(ctx, store, artifact, prepared, options) {
+    // An artifact with its own "gameVersions" is a list somebody wrote for that file alone.
+    if (artifact.gameVersions || options.fewerVersions) return
     const live = await store.claimed?.(ctx, artifact)
     let recorded
     if (ctx.config.platforms.github) {
         const releases = await github.releases(ctx)
         const previous = releases.find((r) => !r.draft && r.tag_name !== ctx.tag && github.readState(r.body))
-        recorded = github.readState(previous?.body)?.entries[key]?.gameVersions
+        recorded = github.readState(previous?.body)?.entries[`${store.id}:${artifact.id}`]?.gameVersions
     }
-    return Math.max(live?.length ?? 0, recorded?.length ?? 0)
+    const lost = [...new Set([...(live ?? []), ...(recorded ?? [])])].filter((v) => !prepared.gameVersions.includes(v))
+    if (lost.length) {
+        throw Object.assign(new Error(`${store.id} lists Minecraft ${lost.join(', ')} today and this release would not. ` +
+            'Add them to the supported versions, or publish with --fewer-versions allow if that is meant'), { lost })
+    }
+}
+
+/** All stores at once, before the release exists: a refusal must not leave half a release behind. */
+async function checkVersions(ctx, artifacts, options) {
+    const release = ctx.config.platforms.github ? await github.findRelease(ctx, ctx.tag) : undefined
+    const sent = github.readState(release?.body)?.entries ?? {}
+    const refused = []
+    for (const { artifact } of artifacts) {
+        for (const store of storesFor(ctx, artifact, options)) {
+            if (sent[`${store.id}:${artifact.id}`] || !ctx.env[store.token]) continue
+            try {
+                const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
+                await keepsVersions(ctx, store, artifact, prepared, options)
+            } catch (error) {
+                // Anything else concerns that store alone and is reported when its turn comes.
+                if (error.lost) refused.push(error.message)
+            }
+        }
+    }
+    if (refused.length) throw new Error(`nothing was published: ${refused.join('; ')}`)
 }
 
 async function send(ctx, store, item, state, options) {
@@ -200,14 +234,7 @@ async function send(ctx, store, item, state, options) {
         }
     }
 
-    // An artifact with its own "gameVersions" is a list somebody wrote for that file alone.
-    if (!artifact.gameVersions && !options.fewerVersions) {
-        const before = await claimedBefore(ctx, store, artifact, key)
-        if (prepared.gameVersions.length < before) {
-            throw new Error(`${store.id} lists ${before} Minecraft versions today and this release would list ${prepared.gameVersions.length}. ` +
-                'Add the missing ones to the supported versions, or publish with --fewer-versions allow if that is meant')
-        }
-    }
+    await keepsVersions(ctx, store, artifact, prepared, options)
 
     for (let attempt = 1; ; attempt++) {
         state.data.entries[key] = { status: 'sending', at: Date.now(), ...(forced && run ? { run } : {}) }
@@ -261,6 +288,7 @@ export async function publish(ctx, options = {}) {
     }
     // Before the release and its tag exist: a red commit leaves nothing behind.
     await requireChecks(ctx, options)
+    await checkVersions(ctx, artifacts, options)
     const state = await openState(ctx, artifacts)
     const results = []
     for (const item of artifacts) {

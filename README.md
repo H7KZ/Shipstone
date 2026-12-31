@@ -48,7 +48,7 @@ tests are green on it. No dependencies, Node 22 or newer.
 3. If anything stops half way, run it again. Each store is asked first; an upload whose answer was lost is never sent
    again blindly. CurseForge hides files under review, so there you are asked to look, then run with
    `retry: curseforge:<artifact id>`. A retry counts once per workflow run.
-   A draft release the tool did not leave empty-handed is never deleted: publish or delete it yourself.
+   No release is ever deleted: a draft from an earlier commit that reached no store moves to the new one.
 
 **One click instead of none:** add a required reviewer to the GitHub environment `release`.
 

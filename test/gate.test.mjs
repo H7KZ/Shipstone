@@ -68,6 +68,16 @@ test('a skipped attempt is forgotten once a newer run of that workflow is green'
     assert.equal(run.code, 0, run.text)
 })
 
+test('a newer partial run does not hide a red cell it did not repeat', async (t) => {
+    const w = await world(t, [
+        inSuite(1, 'e2e a', 'failure', 1),
+        inSuite(1, 'e2e b', 'success', 2),
+        inSuite(2, 'e2e b', 'success', 3),
+    ], ['e2e *'])
+    w.store.github.workflowRuns = [workflowRun(10, 7, 1), workflowRun(11, 7, 2)]
+    await assert.rejects(w.publish(), /"e2e a": failure/)
+})
+
 test('a green check of one workflow does not hide a red one of the same name in another', async (t) => {
     const w = await world(t, [inSuite(1, 'build', 'failure', 1), inSuite(2, 'build', 'success', 2)], ['build'])
     w.store.github.workflowRuns = [workflowRun(10, 7, 1), workflowRun(11, 8, 2)]

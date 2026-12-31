@@ -16,21 +16,28 @@ async function pages(ctx, path, key) {
     throw new Error(`too many ${key.replace('_', ' ')} to judge`)
 }
 
-/** Check suites replaced by a newer run of the same workflow. The running workflow is represented by this run. */
+/** For every check suite a newer run of the same workflow replaced: that newer suite. */
 export function superseded(workflowRuns, currentRun) {
     const newest = new Map()
     const rank = (run) => (String(run.id) === String(currentRun) ? Infinity : run.id)
     for (const run of workflowRuns) {
         if (!newest.has(run.workflow_id) || rank(run) > rank(newest.get(run.workflow_id))) newest.set(run.workflow_id, run)
     }
-    const kept = new Set([...newest.values()].map((r) => r.check_suite_id))
-    return new Set(workflowRuns.map((r) => r.check_suite_id).filter((id) => !kept.has(id)))
+    return new Map(workflowRuns
+        .map((run) => [run.check_suite_id, newest.get(run.workflow_id).check_suite_id])
+        .filter(([old, now]) => old !== now))
 }
 
 async function checkRuns(ctx, sha) {
-    const old = superseded(await pages(ctx, `/actions/runs?head_sha=${sha}`, 'workflow_runs'), ctx.env.GITHUB_RUN_ID)
+    const replaced = superseded(await pages(ctx, `/actions/runs?head_sha=${sha}`, 'workflow_runs'), ctx.env.GITHUB_RUN_ID)
     const checks = await pages(ctx, `/commits/${sha}/check-runs?filter=latest`, 'check_runs')
-    return checks.filter((c) => !old.has(c.check_suite?.id))
+    return checks.filter((check) => {
+        const suite = replaced.get(check.check_suite?.id)
+        if (suite === undefined) return true
+        // A skipped matrix has its name unexpanded: any cell of it in the newer run stands for it.
+        const [stem, unexpanded] = check.name.split('${{')
+        return !checks.some((c) => c.check_suite?.id === suite && (unexpanded ? c.name.startsWith(stem) : c.name === check.name))
+    })
 }
 
 /** `waiting` may still turn green, `failed` will not. A trailing * matches several checks, which must all pass. */

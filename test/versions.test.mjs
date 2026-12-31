@@ -5,6 +5,7 @@ import { test } from 'node:test'
 import { jar, setup, stored } from './helpers.mjs'
 
 const none = { modrinth: 0, hangar: 0, curseforge: 0 }
+const refusal = (w, argv) => w.cli(argv).then((run) => run.text, (error) => error.message)
 const old = (versions) => ({
     id: 'OLD', version_number: '1.1.0', loaders: ['paper'], game_versions: versions, files: [],
 })
@@ -12,16 +13,14 @@ const old = (versions) => ({
 test('a release that would list fewer versions on Modrinth is refused', async (t) => {
     const w = await setup(t)
     w.store.modrinth.versions.push(old(['26.2', '26.3']))
-    const run = await w.cli(['publish', '--only', 'modrinth'])
-    assert.equal(run.code, 1)
-    assert.match(run.text, /lists 2 Minecraft versions today and this release would list 1/)
+    assert.match(await refusal(w, ['publish', '--only', 'modrinth']), /modrinth lists Minecraft 26\.2 today/)
     assert.equal(w.store.modrinth.versions.length, 1)
 })
 
 test('fewer versions are published when the switch says so, and only then', async (t) => {
     const w = await setup(t)
     w.store.modrinth.versions.push(old(['26.2', '26.3']))
-    assert.equal((await w.cli(['publish', '--only', 'modrinth', '--fewer-versions', 'refuse'])).code, 1)
+    assert.match(await refusal(w, ['publish', '--only', 'modrinth', '--fewer-versions', 'refuse']), /nothing was published/)
     assert.equal((await w.cli(['publish', '--only', 'modrinth', '--fewer-versions', 'allow'])).code, 0)
     assert.equal(w.store.modrinth.versions.length, 2)
 })
@@ -29,8 +28,7 @@ test('fewer versions are published when the switch says so, and only then', asyn
 test('a release that would list fewer versions on Hangar is refused', async (t) => {
     const w = await setup(t)
     w.store.hangar.versions.set('1.1.0', { name: '1.1.0', platformDependencies: { PAPER: ['26.2', '26.3'] }, downloads: {} })
-    const run = await w.cli(['publish', '--only', 'hangar'])
-    assert.match(run.text, /hangar lists 2 Minecraft versions/)
+    assert.match(await refusal(w, ['publish', '--only', 'hangar']), /hangar lists Minecraft 26\.2/)
     assert.equal(w.store.hangar.versions.size, 1)
 })
 
@@ -38,8 +36,7 @@ test('CurseForge cannot be asked, so the previous release of the tool is the mea
     const w = await setup(t)
     const state = { entries: { 'curseforge:plugin': { status: 'done', gameVersions: ['26.2', '26.3'] } } }
     w.store.github.releases.push({ id: 7, tag_name: 'v1.1.0', draft: false, body: `<!-- shipwright-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->` })
-    const run = await w.cli(['publish', '--only', 'curseforge'])
-    assert.match(run.text, /curseforge lists 2 Minecraft versions/)
+    assert.match(await refusal(w, ['publish', '--only', 'curseforge']), /curseforge lists Minecraft 26\.2/)
     assert.deepEqual(stored(w.store), none)
 })
 
@@ -49,6 +46,38 @@ test('a red declared version is reported and stays listed', async (t) => {
     assert.equal(run.code, 0, run.text)
     assert.match(w.store.github.issues[0].body, /stays listed/)
     assert.deepEqual(JSON.parse(w.store.github.files['supported-versions.json']).declared, ['26.3'])
+})
+
+test('a swap of versions is refused although the count stays', async (t) => {
+    const w = await setup(t)
+    w.store.modrinth.versions.push(old(['26.2']))
+    assert.match(await refusal(w, ['publish', '--only', 'modrinth']), /lists Minecraft 26\.2/)
+})
+
+test('one store refusing leaves no release and nothing on any other store', async (t) => {
+    const w = await setup(t)
+    w.store.modrinth.versions.push(old(['26.2', '26.3']))
+    await assert.rejects(w.cli(['publish']), /nothing was published/)
+    assert.equal(w.store.github.releases.length, 0)
+    assert.equal(w.store.hangar.versions.size + w.store.curseforge.files.length, 0)
+})
+
+const state = (value) => `<!-- shipwright-state ${Buffer.from(JSON.stringify(value)).toString('base64url')} -->`
+
+test('a draft moved to a new commit keeps what somebody wrote in it', async (t) => {
+    const w = await setup(t)
+    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: true, target_commitish: 'b'.repeat(40), body: `HAND WRITTEN\n\n${state({ entries: {} })}` })
+    assert.equal((await w.cli(['publish'], { extraEnv: { GITHUB_SHA: 'a'.repeat(40) } })).code, 0)
+    assert.equal(w.store.github.releases[0].id, 7)
+    assert.match(w.store.github.releases[0].body, /HAND WRITTEN/)
+})
+
+test('a draft is born with its state, so a crash right after does not block the next commit', async (t) => {
+    const w = await setup(t)
+    w.mock.fault(/GET api\.github\.com\/.*\/assets$/, 'reject')
+    await assert.rejects(w.cli(['publish'], { extraEnv: { GITHUB_SHA: 'b'.repeat(40) } }))
+    const run = await w.cli(['publish'], { extraEnv: { GITHUB_SHA: 'a'.repeat(40) } })
+    assert.equal(run.code, 0, run.text)
 })
 
 const SHA = 'a'.repeat(40)
