@@ -67,7 +67,7 @@ export function write(root, path, content) {
 }
 
 export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = {}) {
-    const root = mkdtempSync(join(tmpdir(), 'shipwright-'))
+    const root = mkdtempSync(join(tmpdir(), 'shipstone-'))
     const mock = await startMock()
     t.after(() => {
         mock.close()
@@ -75,7 +75,7 @@ export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = 
     })
     const merged = { ...structuredClone(CONFIG), ...config }
     const all = {
-        'shipwright.json': JSON.stringify(merged),
+        'shipstone.json': JSON.stringify(merged),
         'pom.xml': `<project><properties><revision>${version}</revision></properties></project>\n`,
         'CHANGELOG.md': `# Changelog\n\n## ${version} - 2026-12-31\n\n- a change\n\n## 1.1.0 - 2026-11-01\n\n- older\n`,
         'supported-versions.json': JSON.stringify({ declared: ['26.3'] }),
@@ -86,7 +86,7 @@ export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = 
     for (const [path, content] of Object.entries(all)) write(root, path, content)
     mock.store.github.files['supported-versions.json'] = all['supported-versions.json']
 
-    const env = { ...TOKENS, MCSHIP_MOCK: mock.url, GITHUB_REF_NAME: 'main' }
+    const env = { ...TOKENS, SHIPSTONE_MOCK: mock.url, GITHUB_REF_NAME: 'main' }
     const output = []
     const cli = async (argv, { extraEnv = {}, settleMs = 0 } = {}) => {
         output.length = 0

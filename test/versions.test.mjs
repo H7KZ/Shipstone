@@ -35,7 +35,7 @@ test('a release that would list fewer versions on Hangar is refused', async (t) 
 test('CurseForge cannot be asked, so the previous release of the tool is the measure', async (t) => {
     const w = await setup(t)
     const state = { entries: { 'curseforge:plugin': { status: 'done', gameVersions: ['26.2', '26.3'] } } }
-    w.store.github.releases.push({ id: 7, tag_name: 'v1.1.0', draft: false, body: `<!-- shipwright-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->` })
+    w.store.github.releases.push({ id: 7, tag_name: 'v1.1.0', draft: false, body: `<!-- shipstone-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->` })
     assert.match(await refusal(w, ['publish', '--only', 'curseforge']), /curseforge lists Minecraft 26\.2/)
     assert.deepEqual(stored(w.store), none)
 })
@@ -62,7 +62,7 @@ test('one store refusing leaves no release and nothing on any other store', asyn
     assert.equal(w.store.hangar.versions.size + w.store.curseforge.files.length, 0)
 })
 
-const state = (value) => `<!-- shipwright-state ${Buffer.from(JSON.stringify(value)).toString('base64url')} -->`
+const state = (value) => `<!-- shipstone-state ${Buffer.from(JSON.stringify(value)).toString('base64url')} -->`
 
 test('a draft moved to a new commit keeps what somebody wrote in it', async (t) => {
     const w = await setup(t)
@@ -94,7 +94,7 @@ test('a tag on another commit also stops an existing draft', async (t) => {
 test('a release of another commit gets no newly built file', async (t) => {
     const w = await setup(t)
     w.store.github.tags = tags
-    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: false, body: `<!-- shipwright-state ${Buffer.from('{"entries":{}}').toString('base64url')} -->` })
+    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: false, body: `<!-- shipstone-state ${Buffer.from('{"entries":{}}').toString('base64url')} -->` })
     await assert.rejects(w.cli(['publish'], { extraEnv: { GITHUB_SHA: 'c'.repeat(40) } }), /no newly built file/)
     assert.deepEqual(stored(w.store), none)
 })
@@ -104,7 +104,7 @@ test('a planted file with a planted record never reaches a store', async (t) => 
     const planted = jar('1.2.0', 'description: planted\n')
     const sha256 = createHash('sha256').update(planted).digest('hex')
     const state = { entries: {}, assets: { 'MyPlugin-1.2.0.jar': sha256 } }
-    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: false, body: `<!-- shipwright-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->` })
+    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: false, body: `<!-- shipstone-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->` })
     w.store.github.assets.set(9, { id: 9, release: 7, name: 'MyPlugin-1.2.0.jar', state: 'uploaded', digest: `sha256:${sha256}`, bytes: planted })
     await assert.rejects(w.cli(['publish']), /not recorded by a job holding these store tokens/)
     assert.deepEqual(stored(w.store), none)

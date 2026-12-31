@@ -1,6 +1,6 @@
 # Examples
 
-Each folder holds a `shipwright.json`. Copy it, add `supported-versions.json`, and change these lines of
+Each folder holds a `shipstone.json`. Copy it, add `supported-versions.json`, and change these lines of
 [templates/release.yml](../templates/release.yml):
 
 | Example | Build step | Checksum and upload paths |

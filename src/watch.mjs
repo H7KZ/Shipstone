@@ -139,8 +139,8 @@ export async function record(ctx, { version, result, tag, paperBuild, runUrl, to
             await github.commitFiles(ctx, { base, branch: base, message, files })
         } catch (error) {
             // A protected branch: leave it on a side branch and say so.
-            await github.commitFiles(ctx, { base, branch: `shipwright/mc-${version}`, message, files, force: true })
-            notes.push(`merge the branch shipwright/mc-${version} (${base} refused the commit)`)
+            await github.commitFiles(ctx, { base, branch: `shipstone/mc-${version}`, message, files, force: true })
+            notes.push(`merge the branch shipstone/mc-${version} (${base} refused the commit)`)
         }
     }
     notes.push(...(await claimOnStores(ctx, version, tag, previous)))

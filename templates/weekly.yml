@@ -1,4 +1,4 @@
-# Copy to .github/workflows/store-check.yml. Replace SHIPWRIGHT_SHA with the commit you reviewed.
+# Copy to .github/workflows/store-check.yml. Replace SHIPSTONE_SHA with the commit you reviewed.
 # Weekly and after each release: compare every store with the repository; write only what you allowed.
 name: store-check
 
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+      - uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: check
           args: |
@@ -54,7 +54,7 @@ jobs:
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: drift
-      - uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+      - uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: report
           args: |
@@ -72,7 +72,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+      - uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: sync
         env:

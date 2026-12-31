@@ -146,7 +146,7 @@ test('a run killed right after an upload does not upload it again', async (t) =>
     // The state write after the upload fails for good: the same as the job being stopped there.
     await cli(['publish', '--skip', 'hangar,curseforge'])
     const release = store.github.releases[0]
-    release.body = release.body.replace(/<!-- shipwright-state \S+ -->/, `<!-- shipwright-state ${Buffer.from(
+    release.body = release.body.replace(/<!-- shipstone-state \S+ -->/, `<!-- shipstone-state ${Buffer.from(
         JSON.stringify({ entries: { 'modrinth:plugin': { status: 'sending', at: Date.now() } } })).toString('base64url')} -->`)
     assert.equal((await cli(['publish', '--skip', 'hangar,curseforge'])).code, 0)
     assert.equal(mock.uploads('modrinth').length, 1)

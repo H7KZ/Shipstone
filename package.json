@@ -1,10 +1,10 @@
 {
-  "name": "mc-shipwright",
+  "name": "shipstone",
   "version": "0.1.0",
   "description": "One release action for Minecraft plugins and mods: publish to every platform, verify, watch for drift and new Minecraft versions.",
   "type": "module",
   "bin": {
-    "mc-shipwright": "bin/mc-shipwright.mjs"
+    "shipstone": "bin/shipstone.mjs"
   },
   "files": [
     "bin",

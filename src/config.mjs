@@ -1,4 +1,4 @@
-// Loads shipwright.json, the one source of truth, and everything it points at.
+// Loads shipstone.json, the one source of truth, and everything it points at.
 import { existsSync, readFileSync, realpathSync } from 'node:fs'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { CONFIG_FILE } from './brand.mjs'

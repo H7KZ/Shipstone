@@ -79,8 +79,8 @@ test('a protected branch gets a side branch and says so', async (t) => {
     const world = await released(t)
     world.store.github.protected = true
     const run = await world.cli(record('green'))
-    assert.match(run.text, /merge the branch shipwright\/mc-26\.4/)
-    assert.ok(world.store.github.refs.has('shipwright/mc-26.4'))
+    assert.match(run.text, /merge the branch shipstone\/mc-26\.4/)
+    assert.ok(world.store.github.refs.has('shipstone/mc-26.4'))
 })
 
 // ---- release pull request

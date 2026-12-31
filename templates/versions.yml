@@ -1,4 +1,4 @@
-# Copy to .github/workflows/minecraft-versions.yml. Replace SHIPWRIGHT_SHA with the commit you reviewed.
+# Copy to .github/workflows/minecraft-versions.yml. Replace SHIPSTONE_SHA with the commit you reviewed.
 # A new Minecraft version is noticed, the newest release is tested on it, and only a green run is listed.
 # The one thing to write yourself: scripts/test-minecraft-version.sh in your repository. It gets MC_VERSION and
 # PAPER_BUILD, exits 0 when the plugin works, 75 when it cannot be tested yet, and anything else when it does not work.
@@ -28,7 +28,7 @@ jobs:
         with:
           persist-credentials: false
       - id: detect
-        uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: detect
         env:
@@ -93,7 +93,7 @@ jobs:
           case "$(cat result.txt)" in green) r=green ;; red) r=red ;; *) r=skipped ;; esac
           echo "result=$r" >> "$GITHUB_OUTPUT"
       - if: steps.result.outputs.result != 'skipped'
-        uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: record
           args: |

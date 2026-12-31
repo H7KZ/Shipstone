@@ -61,7 +61,7 @@ const A = { GITHUB_SHA: 'a'.repeat(40) }
 
 test('a draft left by an earlier commit is made again, so the tag names the released commit', async (t) => {
     const w = await setup(t)
-    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: true, body: `<!-- shipwright-state ${Buffer.from('{"entries":{}}').toString('base64url')} -->`, target_commitish: 'b'.repeat(40) })
+    w.store.github.releases.push({ id: 7, tag_name: 'v1.2.0', draft: true, body: `<!-- shipstone-state ${Buffer.from('{"entries":{}}').toString('base64url')} -->`, target_commitish: 'b'.repeat(40) })
     assert.equal((await w.cli(['publish'], { extraEnv: A })).code, 0)
     assert.equal(w.store.github.releases.length, 1)
     assert.equal(w.store.github.releases[0].target_commitish, A.GITHUB_SHA)

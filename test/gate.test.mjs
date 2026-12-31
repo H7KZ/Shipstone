@@ -93,7 +93,7 @@ test('the running workflow is judged by this run, not by a newer one still waiti
 
 for (const [name, draft] of Object.entries({
     'written by hand': { body: 'My notes.' },
-    'already used for an upload': { body: `<!-- shipwright-state ${Buffer.from('{"entries":{"curseforge:plugin":{}}}').toString('base64url')} -->` },
+    'already used for an upload': { body: `<!-- shipstone-state ${Buffer.from('{"entries":{"curseforge:plugin":{}}}').toString('base64url')} -->` },
 })) {
     test(`a draft from another commit, ${name}, is never deleted`, async (t) => {
         const w = await world(t, GREEN)
@@ -137,5 +137,5 @@ test('CurseForge without the GitHub state is refused in CI and fine to warn abou
     const local = await setup(t, { config })
     const run = await local.cli(['publish'])
     assert.equal(run.code, 0, run.text)
-    assert.match(run.text, /WARNING.*\.mc-shipwright/)
+    assert.match(run.text, /WARNING.*\.shipstone/)
 })

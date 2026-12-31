@@ -1,4 +1,4 @@
-# shipwright.json
+# shipstone.json
 
 Unknown top-level and platform keys are errors. Paths stay inside the repository.
 

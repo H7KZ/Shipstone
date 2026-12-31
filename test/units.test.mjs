@@ -19,13 +19,13 @@ test('only the known hosts are ever called, only over https', async () => {
 
 test('the mock redirect can only point at this machine', () => {
     for (const bad of ['http://evil.example', 'http://127.0.0.1.evil.example:1', 'http://127.0.0.1:1@evil.example', 'https://127.0.0.1:1']) {
-        assert.throws(() => createHttp({ env: { MCSHIP_MOCK: bad } }), /MCSHIP_MOCK/)
+        assert.throws(() => createHttp({ env: { SHIPSTONE_MOCK: bad } }), /SHIPSTONE_MOCK/)
     }
 })
 
 test('a redirect is not followed, so no header can leave with it', async (t) => {
     const { mock } = await setup(t)
-    const http = createHttp({ env: { MCSHIP_MOCK: mock.url }, retryDelayMs: 1 })
+    const http = createHttp({ env: { SHIPSTONE_MOCK: mock.url }, retryDelayMs: 1 })
     mock.fault(/GET api\.modrinth\.com/, 'redirect')
     await assert.rejects(http.request('GET', 'https://api.modrinth.com/v2/x', { headers: { authorization: 'secret' } }), /HTTP 302/)
     assert.equal(mock.requests.length, 1)
@@ -63,7 +63,7 @@ test('the state survives release notes that try to break out of a comment', () =
     const state = { entries: { 'modrinth:plugin': { status: 'done', id: '-->' } } }
     const body = writeState('notes -->', state)
     assert.deepEqual(readState(writeState(body, state)), state)
-    assert.equal(body.match(/shipwright-state/g).length, 1)
+    assert.equal(body.match(/shipstone-state/g).length, 1)
 })
 
 test('jar metadata: quoted, suffixed and placeholder versions', () => {
@@ -91,7 +91,7 @@ test('every template and workflow pins actions to a full commit', () => {
     for (const file of ['../templates/release.yml', '../templates/weekly.yml', '../templates/versions.yml', '../.github/workflows/ci.yml', '../.github/workflows/release.yml']) {
         const text = readFileSync(new URL(file, import.meta.url), 'utf8')
         for (const [, ref] of text.matchAll(/uses:\s*(\S+)/g)) {
-            assert.match(ref, /^\.\/|@([0-9a-f]{40}|SHIPWRIGHT_SHA)$/, `${file}: ${ref}`)
+            assert.match(ref, /^\.\/|@([0-9a-f]{40}|SHIPSTONE_SHA)$/, `${file}: ${ref}`)
         }
         assert.doesNotMatch(text, /pull_request_target/)
     }

@@ -1,4 +1,4 @@
-# mc-shipwright
+# Shipstone
 
 Merge a pull request; your Minecraft plugin or mod is released to GitHub, Modrinth, Hangar and CurseForge. A weekly
 job says where the store pages have drifted from your repository, and a new Minecraft version is listed only after your
@@ -17,10 +17,10 @@ tests are green on it. No dependencies, Node 22 or newer.
 1. **Config.** In your repository:
 
    ```bash
-   npx github:H7KZ/mc-shipwright init
+   npx github:H7KZ/Shipstone init
    ```
 
-   Edit `shipwright.json` ([every key](docs/CONFIG.md), [examples](examples/)).
+   Edit `shipstone.json` ([every key](docs/CONFIG.md), [examples](examples/)).
 2. **Versions.** Add `supported-versions.json` with the versions you declare supported (new ones are added only after a green run):
 
    ```json
@@ -31,10 +31,10 @@ tests are green on it. No dependencies, Node 22 or newer.
 4. **See what would be sent**, without any token (build first):
 
    ```bash
-   npx github:H7KZ/mc-shipwright plan
-   npx github:H7KZ/mc-shipwright check
+   npx github:H7KZ/Shipstone plan
+   npx github:H7KZ/Shipstone check
    ```
-5. **Workflows.** Copy [templates/](templates/) into `.github/workflows/`, replace `SHIPWRIGHT_SHA` with the commit you
+5. **Workflows.** Copy [templates/](templates/) into `.github/workflows/`, replace `SHIPSTONE_SHA` with the commit you
    reviewed, and adjust the branch and build lines.
 6. **Tokens.** Follow [SETUP.md](SETUP.md).
 
@@ -55,7 +55,7 @@ tests are green on it. No dependencies, Node 22 or newer.
 ## Commands
 
 `status`, `plan`, `publish`, `verify`, `prepare`, `check`, `report`, `sync`, `detect`, `record`, `manual`, `hide`,
-`init`. `npx github:H7KZ/mc-shipwright --help` describes them.
+`init`. `npx github:H7KZ/Shipstone --help` describes them.
 
 ## What it does not do
 

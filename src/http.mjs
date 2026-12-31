@@ -21,10 +21,10 @@ export class HttpError extends Error {
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
 export function mockBase(env) {
-    const base = env.MCSHIP_MOCK
+    const base = env.SHIPSTONE_MOCK
     if (!base) return undefined
     // A redirect target anywhere else would receive the tokens.
-    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) throw new Error('MCSHIP_MOCK must be http://127.0.0.1:<port>')
+    if (!/^http:\/\/127\.0\.0\.1:\d+$/.test(base)) throw new Error('SHIPSTONE_MOCK must be http://127.0.0.1:<port>')
     return base
 }
 

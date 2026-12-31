@@ -2,7 +2,7 @@
 import { list } from './platforms/common.mjs'
 
 const API = 'https://api.github.com'
-const STATE = /\n*<!-- shipwright-state ([A-Za-z0-9_-]+) -->/
+const STATE = /\n*<!-- shipstone-state ([A-Za-z0-9_-]+) -->/
 
 export function repository(ctx) {
     const repo = ctx.config.platforms.github?.repository ?? ctx.env.GITHUB_REPOSITORY
@@ -83,14 +83,14 @@ export const readState = (body) => {
 }
 
 export const writeState = (body, state) =>
-    `${(body ?? '').replace(STATE, '')}\n\n<!-- shipwright-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->`
+    `${(body ?? '').replace(STATE, '')}\n\n<!-- shipstone-state ${Buffer.from(JSON.stringify(state)).toString('base64url')} -->`
 
 // ---- issues: one per subject, updated in place and closed again
 
-const marker = (key) => `<!-- shipwright-issue ${key} -->`
+const marker = (key) => `<!-- shipstone-issue ${key} -->`
 
 async function issueFor(ctx, key) {
-    const all = list(await gh(ctx).call('GET', '/issues?labels=shipwright&state=all&per_page=100'), 'issues')
+    const all = list(await gh(ctx).call('GET', '/issues?labels=shipstone&state=all&per_page=100'), 'issues')
     return all.find((i) => !i.pull_request && i.body?.includes(marker(key)))
 }
 
@@ -98,7 +98,7 @@ export async function upsertIssue(ctx, key, title, text) {
     const body = `${text.slice(0, 60_000)}\n\n${marker(key)}`
     const existing = await issueFor(ctx, key)
     if (!existing) {
-        await gh(ctx).call('POST', '/issues', { json: { title, body, labels: ['shipwright'] } })
+        await gh(ctx).call('POST', '/issues', { json: { title, body, labels: ['shipstone'] } })
         return 'opened'
     }
     // Unchanged means silent, also when a person closed it.

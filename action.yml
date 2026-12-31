@@ -1,4 +1,4 @@
-name: mc-shipwright
+name: Shipstone
 description: Publish Minecraft plugins and mods to every store, verify, watch for drift and new versions.
 branding:
   icon: anchor
@@ -12,7 +12,7 @@ inputs:
     required: false
     default: ''
   working-directory:
-    description: 'Directory that holds shipwright.json'
+    description: 'Directory that holds shipstone.json'
     required: false
     default: ''
 outputs:

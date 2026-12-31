@@ -74,7 +74,7 @@ test('an odd answer is an error and not a difference', async (t) => {
 test('one issue: opened, left alone when nothing changes, closed when fixed', async (t) => {
     const world = await released(t)
     const { store, cli, mock } = world
-    const drifted = () => store.github.issues.filter((i) => i.body.includes('shipwright-issue drift'))
+    const drifted = () => store.github.issues.filter((i) => i.body.includes('shipstone-issue drift'))
     const report = async () => {
         await world.run()
         return cli(['report', '--in', join(world.root, 'drift.json')])
