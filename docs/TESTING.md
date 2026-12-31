@@ -1,6 +1,6 @@
 # How it is tested
 
-`npm test` (`node --test "test/*.test.mjs"`; this is the count that counts, a plain `node --test` also lists the helper files): 143 tests, no network, no token. They run the real command line against a local mock of
+`npm test` (`node --test "test/*.test.mjs"`; this is the count that counts, a plain `node --test` also lists the helper files): 144 tests, no network, no token. They run the real command line against a local mock of
 every store (`test/mock.mjs`) and check the whole requests against schemas taken from the official Modrinth and Hangar
 specifications (`test/specs/extract.py`); unknown fields fail. The CurseForge and GitHub schemas are written by hand from
 their documentation.
@@ -50,7 +50,7 @@ Its read side has been run against the live stores (`check`, `plan`), which foun
 | the switch is not needed | 6 |
 | a red declared version is called unlisted | 1 |
 | an unsigned record is trusted | 1 |
-| a draft may be published under a foreign tag | 1 |
+| a draft may be published under a foreign tag | 2 |
 | a new file joins a release of another commit | 1 |
 | a listing may shrink | 6 |
 | the previous release is forgotten | 1 |
@@ -71,4 +71,5 @@ Its read side has been run against the live stores (`check`, `plan`), which foun
 | a missing token is ignored | 1 |
 | Modrinth is not asked about the token | 1 |
 | Hangar is not asked about the key | 1 |
+| polling never slows down | 1 |
 | CI publishes without the GitHub state | 1 |

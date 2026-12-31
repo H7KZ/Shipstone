@@ -2,6 +2,7 @@
 // workflow jobs of exactly that commit. The rule is deliberately blunt, so that it can only err towards "not green":
 // jobs are named exactly (no patterns), every job of that name in every run counts, none hides another, and a red
 // one stays red until its own run is re-run.
+// One limit: a job another run has not created yet cannot block. A required job still needs a real success.
 import { gh } from './github.mjs'
 import { list } from './platforms/common.mjs'
 
@@ -23,6 +24,9 @@ async function commitRuns(ctx, sha) {
     for (const run of runs) run.jobs = await pages(ctx, `/actions/runs/${run.id}/jobs?filter=latest&`, 'jobs')
     return runs
 }
+
+/** Every look costs a request per workflow run, so a long wait looks less often: up to every two minutes. */
+export const nextPoll = (ms) => Math.min(ms * 1.5, Math.max(ms, 120_000))
 
 /** `waiting` may still turn green, `failed` will not without somebody re-running something. */
 export function judge(required, runs, currentRun) {
@@ -59,13 +63,13 @@ export async function requireChecks(ctx, { checksWaitMs = 30 * 60_000, checksPol
     const sha = ctx.env.GITHUB_SHA
     if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('GITHUB_SHA is not a commit')
     const until = Date.now() + checksWaitMs
-    for (;;) {
+    for (let delay = checksPollMs; ; delay = nextPoll(delay)) {
         const verdict = judge(required, await commitRuns(ctx, sha), ctx.env.GITHUB_RUN_ID)
         if (verdict.green) return ctx.log(`required checks are green on ${sha.slice(0, 7)}`)
         if (verdict.failed.length) {
             throw new Error(`nothing released, checks failed on ${sha.slice(0, 7)}: ${verdict.failed.join('; ')}. Re-run the failed jobs of that run`)
         }
         if (Date.now() >= until) throw new Error(`nothing released, checks not green on ${sha.slice(0, 7)}: ${verdict.waiting.join('; ')}`)
-        await sleep(checksPollMs)
+        await sleep(Math.min(delay, until - Date.now()))
     }
 }

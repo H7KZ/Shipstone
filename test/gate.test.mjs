@@ -1,6 +1,7 @@
 // Nothing leaves before the released commit's jobs are green, and an unrecoverable state is refused.
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
+import { nextPoll } from '../src/gate.mjs'
 import { setup, stored } from './helpers.mjs'
 
 const SHA = 'a'.repeat(40)
@@ -68,6 +69,13 @@ test('a job that finishes while publishing waits counts', async (t) => {
     setTimeout(() => (w.store.github.runs[SHA] = [thisRun(build)]), 300)
     const result = await w.cli(['publish'], { extraEnv: CI })
     assert.equal(result.code, 0, result.text)
+})
+
+test('a long wait looks less often, but at least every two minutes', () => {
+    const delays = [20_000]
+    while (delays.length < 8) delays.push(nextPoll(delays.at(-1)))
+    assert.deepEqual(delays.slice(0, 3), [20_000, 30_000, 45_000])
+    assert.equal(delays.at(-1), 120_000)
 })
 
 test('runs and jobs past the first page are read', async (t) => {
