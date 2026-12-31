@@ -57,8 +57,10 @@ MUTATIONS.push(
     ['a hand-made draft is taken over', 'src/publish.mjs', 'if (!state || Object.keys(state.entries).length || !present.every(ours)) {', 'if (false) {'],
     ['a stale draft keeps its commit', 'src/publish.mjs', 'return github.patchRelease(ctx, release.id, { target_commitish: sha })', 'return release'],
     ['a draft is born without state', 'src/publish.mjs', 'github.writeState(ctx.changelog, { entries: {} })', 'ctx.changelog'],
-    ['superseded runs still count', 'src/gate.mjs', 'if (suite === undefined) return true', 'return true'],
-    ['any newer run hides an old check', 'src/gate.mjs', 'return !checks.some((c) => c.check_suite?.id === suite && (unexpanded ? c.name.startsWith(stem) : c.name === check.name))', 'return false'],
+    ['superseded runs still count', 'src/gate.mjs', 'if (!newer) return [check]', 'return [check]'],
+    ['any newer run hides an old check', 'src/gate.mjs', 'if (repeated) return []', 'return []'],
+    ['a replaced green vouches for an unfinished run', 'src/gate.mjs', "if (newer.status !== 'completed') return", 'if (false) return'],
+    ['a replaced green vouches for a red run', 'src/gate.mjs', 'return [{ ...check, conclusion: newer.conclusion }]', 'return [check]'],
     ['CI publishes without the GitHub state', 'src/publish.mjs', 'if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw', 'if (false) throw'],
 )
 

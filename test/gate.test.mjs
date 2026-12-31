@@ -104,6 +104,18 @@ for (const [name, draft] of Object.entries({
     })
 }
 
+for (const [newer, expected] of [
+    [{ status: 'in_progress', conclusion: null }, /"build": still in_progress/],
+    [{ status: 'completed', conclusion: 'failure' }, /"build": failure/],
+]) {
+    test(`an old green check does not vouch while the newer run is ${newer.conclusion ?? newer.status}`, async (t) => {
+        const w = await world(t, [{ ...check('build', 'success', { id: 1 }), check_suite: { id: 1 } }], ['build'])
+        w.store.github.workflowRuns = [{ id: 10, workflow_id: 7, check_suite_id: 1 }, { id: 11, workflow_id: 7, check_suite_id: 2, ...newer }]
+        await assert.rejects(w.cli(['publish', '--checks-wait', '0'], { extraEnv: CI }), expected)
+        assert.deepEqual(stored(w.store), none)
+    })
+}
+
 test('checks past the first page are read', async (t) => {
     const filler = Array.from({ length: 100 }, (_, i) => check(`other ${i}`))
     const w = await world(t, [...filler, check('build', 'failure')], ['build'])

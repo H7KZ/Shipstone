@@ -16,7 +16,7 @@ async function pages(ctx, path, key) {
     throw new Error(`too many ${key.replace('_', ' ')} to judge`)
 }
 
-/** For every check suite a newer run of the same workflow replaced: that newer suite. */
+/** For every check suite a newer run of the same workflow replaced: that newer run. */
 export function superseded(workflowRuns, currentRun) {
     const newest = new Map()
     const rank = (run) => (String(run.id) === String(currentRun) ? Infinity : run.id)
@@ -24,19 +24,24 @@ export function superseded(workflowRuns, currentRun) {
         if (!newest.has(run.workflow_id) || rank(run) > rank(newest.get(run.workflow_id))) newest.set(run.workflow_id, run)
     }
     return new Map(workflowRuns
-        .map((run) => [run.check_suite_id, newest.get(run.workflow_id).check_suite_id])
-        .filter(([old, now]) => old !== now))
+        .map((run) => [run.check_suite_id, newest.get(run.workflow_id)])
+        .filter(([old, now]) => old !== now.check_suite_id))
 }
 
 async function checkRuns(ctx, sha) {
     const replaced = superseded(await pages(ctx, `/actions/runs?head_sha=${sha}`, 'workflow_runs'), ctx.env.GITHUB_RUN_ID)
     const checks = await pages(ctx, `/commits/${sha}/check-runs?filter=latest`, 'check_runs')
-    return checks.filter((check) => {
-        const suite = replaced.get(check.check_suite?.id)
-        if (suite === undefined) return true
+    return checks.flatMap((check) => {
+        const newer = replaced.get(check.check_suite?.id)
+        if (!newer) return [check]
         // A skipped matrix has its name unexpanded: any cell of it in the newer run stands for it.
         const [stem, unexpanded] = check.name.split('${{')
-        return !checks.some((c) => c.check_suite?.id === suite && (unexpanded ? c.name.startsWith(stem) : c.name === check.name))
+        const repeated = checks.some((c) => c.check_suite?.id === newer.check_suite_id && (unexpanded ? c.name.startsWith(stem) : c.name === check.name))
+        if (repeated) return []
+        // A replaced run can block, but its green vouches only once the newer run finished green.
+        if (check.conclusion !== 'success') return [check]
+        if (newer.status !== 'completed') return [{ ...check, status: newer.status ?? 'queued', conclusion: null }]
+        return [{ ...check, conclusion: newer.conclusion }]
     })
 }
 
