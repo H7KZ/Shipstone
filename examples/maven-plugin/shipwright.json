@@ -14,6 +14,7 @@
     "license": "MIT",
     "links": { "source": "https://github.com/you/MyPlugin", "issues": "https://github.com/you/MyPlugin/issues" }
   },
+  "requiredChecks": ["test"],
   "platforms": {
     "github": {},
     "modrinth": { "project": "my-plugin" },

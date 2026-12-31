@@ -9,7 +9,9 @@ Paste tokens only into GitHub's secret fields. Never into a chat, an issue, a fi
    yourself.
 2. Settings → Actions → General → Workflow permissions → tick **Allow GitHub Actions to create and approve pull
    requests** (needed for the release pull request).
-3. Optional, so the release pull request's checks start without a click: github.com → your avatar → Settings →
+3. Not needed: GitHub does not start checks by itself on a pull request made with the workflow token, and the release
+   does not rely on them, because the tests run on the merged commit. Just merge. Only if branch protection demands
+   checks on every pull request: github.com → your avatar → Settings →
    Developer settings → Fine-grained tokens → Generate. Repository access: this repository only. Permissions:
    Contents read and write, Pull requests read and write. Expiry: up to a year. Save it as the **repository** secret
    `RELEASE_PR_TOKEN` (Settings → Secrets and variables → Actions → New repository secret).

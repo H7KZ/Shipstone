@@ -42,10 +42,13 @@ tests are green on it. No dependencies, Node 22 or newer.
 
 1. Commits named `feat:`, `fix:`, `perf:` (or with `!`) update a pull request from `release/next`: next version, every
    file that holds it, the changelog. Notes you write under `## [Unreleased]` replace the generated list.
-2. Merging it builds (a job without store tokens), then publishes the file whose checksum the build job wrote.
+2. Merging it builds and tests (jobs without store tokens). Publishing starts only if every check in
+   `requiredChecks` is green on that exact commit, and sends only the file whose checksum the build job wrote.
+   Because the tests run after the merge, the release pull request needs no extra token and no click on its checks.
 3. If anything stops half way, run it again. Each store is asked first; an upload whose answer was lost is never sent
    again blindly. CurseForge hides files under review, so there you are asked to look, then run with
-   `retry: curseforge:<artifact id>`.
+   `retry: curseforge:<artifact id>`. A retry counts once per workflow run.
+   A draft release the tool did not leave empty-handed is never deleted: publish or delete it yourself.
 
 **One click instead of none:** add a required reviewer to the GitHub environment `release`.
 
@@ -65,7 +68,7 @@ tests are green on it. No dependencies, Node 22 or newer.
 
 ```bash
 node --test "test/*.test.mjs"
-node test/mutations.mjs
+node scripts/mutations.mjs
 ```
 
 [How it is tested](docs/TESTING.md). [Security](SECURITY.md). MIT.

@@ -3,12 +3,12 @@ import { join } from 'node:path'
 import { parseArgs } from 'node:util'
 import { CONFIG_FILE, NAME, VERSION } from './brand.mjs'
 import { check, report, reportMarkdown } from './check.mjs'
-import { createContext, gameVersionsOf, workFile } from './context.mjs'
+import { createContext, gameVersionsOf, loadArtifacts, workFile } from './context.mjs'
 import * as github from './github.mjs'
 import { pasteTexts } from './manual.mjs'
 import { modrinth } from './platforms/modrinth.mjs'
 import { openPullRequest, prepare, write } from './prepare.mjs'
-import { plan, publish, status, storesFor } from './publish.mjs'
+import { plan, publish, releasedFiles, status, storesFor } from './publish.mjs'
 import { sync } from './sync.mjs'
 import { detect, record } from './watch.mjs'
 
@@ -16,7 +16,8 @@ export const HELP = `${NAME} ${VERSION} - one release for every Minecraft store
 
   status                      is there a release to make?
   plan                        the exact requests a release would send (writes nothing)
-  publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact]
+  publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--checks-wait MINUTES]
+                              in Actions, only once "requiredChecks" are green on the commit
   verify [--wait MINUTES]     do all stores show this version with the right file?
   prepare [--write | --pr --base BRANCH]   the next release: version, changelog, pull request
   check [--out FILE]          drift between the stores and the repository (reads only)
@@ -34,6 +35,7 @@ const STARTER = {
     name: 'MyPlugin',
     version: { file: 'pom.xml', pattern: '<revision>([^<]+)</revision>' },
     artifacts: [{ id: 'plugin', path: 'target/MyPlugin-{version}.jar', kind: 'plugin', loaders: ['paper', 'spigot'] }],
+    requiredChecks: ['test'],
     platforms: { github: {}, modrinth: { project: 'my-plugin' } },
 }
 
@@ -43,14 +45,13 @@ const options = {
     wait: { type: 'string', default: '0' }, write: { type: 'boolean' }, pr: { type: 'boolean' }, base: { type: 'string' },
     out: { type: 'string' }, in: { type: 'string' }, 'dry-run': { type: 'boolean' }, version: { type: 'string' },
     result: { type: 'string' }, tag: { type: 'string' }, 'paper-build': { type: 'string' }, 'run-url': { type: 'string' },
-    help: { type: 'boolean' },
+    help: { type: 'boolean' }, 'checks-wait': { type: 'string' },
 }
 
 const many = (value) => value?.split(/[,\s]+/).filter(Boolean)
 
 async function verify(ctx, values, publishOptions) {
-    const { loadArtifacts } = await import('./context.mjs')
-    const artifacts = loadArtifacts(ctx, publishOptions)
+    const artifacts = await releasedFiles(ctx, loadArtifacts(ctx, publishOptions))
     const until = Date.now() + Number(values.wait) * 60_000
     for (;;) {
         const rows = []
@@ -103,6 +104,7 @@ export async function run(argv, { env = process.env, log = console.log, httpOpti
     }
     const ctx = createContext({ root: values.root, config: values.config, env, log, version: values.release, httpOptions })
     const publishOptions = { ...publishDefaults, only: many(values.only), skip: many(values.skip), retry: many(values.retry), expect: values.expect }
+    if (values['checks-wait'] !== undefined) publishOptions.checksWaitMs = Number(values['checks-wait']) * 60_000
 
     switch (command) {
         case 'status': {

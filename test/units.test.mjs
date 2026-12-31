@@ -39,6 +39,14 @@ test('a store that repeats the token in its error does not get it into the messa
     assert.doesNotMatch(error.message, /sekrit/)
 })
 
+test('a webhook with a query does not leak its token into an error', async (t) => {
+    t.mock.method(globalThis, 'fetch', async () => new Response('no', { status: 404 }))
+    const hook = 'https://discord.com/api/webhooks/1/tokentokentoken?wait=true'
+    const http = createHttp({ secrets: [hook] })
+    const error = await http.request('POST', hook, { json: {} }).catch((e) => e)
+    assert.doesNotMatch(error.message, /tokentoken/)
+})
+
 test('markdown becomes the BBCode SpigotMC takes', () => {
     const source = [
         '## Title', '**bold** and *it* with `a*b` [link](https://e.org)', '![img](https://e.org/i.png)', '- one', '- two', '', '1. first',
@@ -67,7 +75,7 @@ test('jar metadata: quoted, suffixed and placeholder versions', () => {
 })
 
 test('the action entry runs the command line and writes outputs', async (t) => {
-    const { root } = await setup(t)
+    const { root } = await setup(t, { files: { 'CHANGELOG.md': '# Changelog\n' } })
     const out = join(root, 'output')
     const entry = fileURLToPath(new URL('../src/action.mjs', import.meta.url))
     const env = { PATH: process.env.PATH, INPUT_COMMAND: 'prepare', 'INPUT_WORKING-DIRECTORY': root, GITHUB_OUTPUT: out }

@@ -4,6 +4,7 @@
   "artifacts": [
     { "id": "plugin", "path": "build/libs/MyPlugin-{version}.jar", "kind": "plugin", "loaders": ["paper", "folia"] }
   ],
+  "requiredChecks": ["test"],
   "platforms": {
     "github": {},
     "modrinth": { "project": "my-plugin" },

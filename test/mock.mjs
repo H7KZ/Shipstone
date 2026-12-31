@@ -31,7 +31,7 @@ export async function startMock() {
         },
         hangar: { project: { name: 'MyPlugin', description: 'Summary.', category: 'gameplay' }, page: '', versions: new Map(), pages: [] },
         curseforge: { files: [], moderated: false, nextId: 10450000, updates: [] },
-        github: { releases: [], issues: [], nextId: 1, assets: new Map(), head: 'c0', commits: new Map(), trees: new Map(), refs: new Map(), pulls: [], files: {} },
+        github: { checks: {}, releases: [], issues: [], nextId: 1, assets: new Map(), head: 'c0', commits: new Map(), trees: new Map(), refs: new Map(), pulls: [], files: {} },
         spigot: { id: 110741, title: 'MyPlugin', tag: 'Summary.', current_version: '0.0.1', supported_minecraft_versions: ['26.3'] },
         fill: { '26.3': 'STABLE' },
         fabric: [], neoforge: [], discord: [], dead: new Set(),
@@ -73,6 +73,15 @@ export async function startMock() {
             const id = g.nextId++
             g.assets.set(id, { id, release: Number(m[1]), name: query.get('name'), state: 'uploaded', size: raw.length, digest: `sha256:${hash('sha256', raw)}`, bytes: raw })
             return [201, { id }]
+        }
+        if (method === 'DELETE' && (m = /^\/releases\/(\d+)$/.exec(rest))) {
+            g.releases.splice(g.releases.indexOf(release(m[1])), 1)
+            for (const [key, a] of g.assets) if (a.release === Number(m[1])) g.assets.delete(key)
+            return [204]
+        }
+        if ((m = /^\/git\/ref\/tags\/(.+)$/.exec(rest))) {
+            const sha = g.tags?.[decodeURIComponent(m[1])]
+            return sha ? [200, { object: { sha, type: 'commit' } }] : [404, {}]
         }
         if (method === 'PATCH' && (m = /^\/releases\/(\d+)$/.exec(rest))) {
             Object.assign(release(m[1]), json)
@@ -133,6 +142,15 @@ export async function startMock() {
         const json = type.startsWith('application/json') && body.length ? JSON.parse(body) : undefined
         const form = type.startsWith('multipart/') ? await parts(body, type) : undefined
         let m
+        if (host === 'api.github.com' && /\/actions\/runs$/.test(path)) {
+            const all = store.github.workflowRuns ?? []
+            return [200, { total_count: all.length, workflow_runs: Number(url.searchParams.get('page') ?? 1) === 1 ? all : [] }]
+        }
+        if (host === 'api.github.com' && /\/check-runs$/.test(path)) {
+            const all = store.github.checks[path.split('/').at(-2)] ?? []
+            const page = Number(url.searchParams.get('page') ?? 1)
+            return [200, { total_count: all.length, check_runs: all.slice((page - 1) * 100, page * 100) }]
+        }
         if (host === 'api.github.com' || host === 'uploads.github.com') return github(method, path, url.searchParams, json, body)
 
         if (host === 'api.modrinth.com') {

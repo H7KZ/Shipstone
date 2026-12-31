@@ -1,4 +1,4 @@
-// Plants one bug at a time in a copy of the code and demands that the tests turn red. `node test/mutations.mjs`
+// Plants one bug at a time in a copy of the code and demands that the tests turn red. `node scripts/mutations.mjs`
 import { spawnSync } from 'node:child_process'
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
@@ -6,7 +6,7 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
 export const MUTATIONS = [
-    ['nothing is written down before an upload', 'src/publish.mjs', "state.data.entries[key] = { status: 'sending', at: Date.now() }\n        // If this write fails, nothing is sent.\n        await state.save()", ''],
+    ['nothing is written down before an upload', 'src/publish.mjs', "state.data.entries[key] = { status: 'sending', at: Date.now(), ...(forced && run ? { run } : {}) }\n        // If this write fails, nothing is sent.\n        await state.save()", ''],
     ['a lost answer counts as refused', 'src/publish.mjs', "if (error.kind === 'rejected') {", 'if (true) {'],
     ['CurseForge "not listed" is believed', 'src/platforms/curseforge.mjs', 'authoritative: false,', 'authoritative: true,'],
     ['no waiting before "absent" is believed', 'src/publish.mjs', 'if (age < (options.settleMs ?? SETTLE_MS)) {', 'if (false) {'],
@@ -15,7 +15,7 @@ export const MUTATIONS = [
     ['an unclear answer from the store means absent', 'src/platforms/common.mjs', 'if (!Array.isArray(value)) throw', 'if (!Array.isArray(value)) return []; if (0) throw'],
     ['writes are retried like reads', 'src/http.mjs', "const attempts = method === 'GET' || options.idempotent ? 3 : 1", 'const attempts = 3'],
     ['a rate limit is never retried', 'src/publish.mjs', 'if (error.status === 429 && attempt === 1 && error.retryAfter <= 120) {', 'if (false) {'],
-    ['the rebuilt jar replaces the released one', 'src/publish.mjs', 'item.file = fileOf(item.file.name, await github.downloadAsset(ctx, asset))', ''],
+    ['the rebuilt jar replaces the released one', 'src/publish.mjs', 'item.file = fileOf(name, await github.downloadAsset(ctx, asset))\n            if (item.file.sha256 !== data.assets[name])', 'if (false)'],
     ['the checksum of the build job is ignored', 'src/context.mjs', 'if (sums && sums.get(file.name) !== file.sha256)', 'if (false)'],
     ['the version inside the jar is not checked', 'src/context.mjs', 'checkJar(file.bytes, artifact.kind, ctx.version)', ''],
     ['tokens reach the log', 'src/http.mjs', "const redact = (text) => hidden().reduce((out, secret) => out.replaceAll(secret, '***'), String(text))", 'const redact = (text) => String(text)'],
@@ -31,11 +31,32 @@ export const MUTATIONS = [
     ['the announcement is posted again', 'src/publish.mjs', 'if (!hook || state.data.announced) return', 'if (!hook) return'],
 ]
 
+MUTATIONS.push(
+    ['publishing does not look at the checks', 'src/publish.mjs', 'await requireChecks(ctx, options)', ''],
+    ['a skipped check counts as green', 'src/gate.mjs', "run.conclusion !== 'success'", "!['success', 'skipped'].includes(run.conclusion)"],
+    ['a cancelled check counts as green', 'src/gate.mjs', "run.conclusion !== 'success'", "run.conclusion === 'failure'"],
+    ['a running check counts as green', 'src/gate.mjs', "if (run.status !== 'completed') waiting.push", "if (run.status !== 'completed') continue; else if (0) waiting.push"],
+    ['a missing check counts as green', 'src/gate.mjs', 'if (!found.length) waiting.push', 'if (0) waiting.push'],
+    ['any app may vouch for a commit', 'src/gate.mjs', "r.app?.slug === 'github-actions'", 'true'],
+    ['only the first page of checks is read', 'src/gate.mjs', 'if (!found.length || all.length >= answer.total_count) return all', 'return all'],
+    ['any asset on the release is trusted', 'src/publish.mjs', 'if (!data.assets[name]) {', 'if (false) {'],
+    ['a failed state write counts as a refusal', 'src/publish.mjs', 'uploaded = await store.upload(ctx, artifact, prepared, file)\n', 'uploaded = await store.upload(ctx, artifact, prepared, file)\n            await done(uploaded.id)\n'],
+    ['a re-run repeats --retry', 'src/publish.mjs', 'const forced = asked && !(run && entry?.run === run)', 'const forced = asked'],
+    ['a hand-made release is added to', 'src/publish.mjs', 'if (release && !release.draft && !github.readState(release.body)) {', 'if (false) {'],
+    ['verify looks for the rebuilt file', 'src/cli.mjs', 'await releasedFiles(ctx, loadArtifacts(ctx, publishOptions))', 'loadArtifacts(ctx, publishOptions)'],
+    ['a stale draft keeps its commit', 'src/publish.mjs', 'if (release?.draft && sha && release.target_commitish !== sha) {', 'if (false) {'],
+    ['a tag on another commit is accepted', 'src/publish.mjs', 'if (tagged && sha && tagged !== sha) {', 'if (false) {'],
+    ['a hand-made draft is deleted', 'src/publish.mjs', 'if (!state || Object.keys(state.entries).length) {', 'if (false) {'],
+    ['superseded runs still count', 'src/gate.mjs', 'return checks.filter((c) => !old.has(c.check_suite?.id))', 'return checks'],
+    ['one name hides the other workflow', 'src/gate.mjs', 'const key = `${run.check_suite?.id} ${run.name}`', 'const key = run.name'],
+    ['CI publishes without the GitHub state', 'src/publish.mjs', 'if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw', 'if (false) throw'],
+)
+
 const root = fileURLToPath(new URL('..', import.meta.url))
 let survived = 0
 for (const [name, file, find, replace] of MUTATIONS) {
     const copy = mkdtempSync(join(tmpdir(), 'mutant-'))
-    for (const entry of ['src', 'test', 'bin', 'templates', 'examples', '.github', 'action.yml', 'package.json']) {
+    for (const entry of ['scripts', 'src', 'test', 'bin', 'templates', 'examples', '.github', 'action.yml', 'package.json']) {
         cpSync(join(root, entry), join(copy, entry), { recursive: true })
     }
     const source = readFileSync(join(copy, file), 'utf8').replace(/\r\n/g, '\n')

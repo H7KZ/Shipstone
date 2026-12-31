@@ -59,7 +59,7 @@ jobs:
   build:
     name: Build (no store tokens here)
     needs: gate
-    if: needs.gate.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    if: needs.gate.outputs.release == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -81,20 +81,45 @@ jobs:
             SHA256SUMS
           if-no-files-found: error
 
+  # Your tests. "test" is the name listed in "requiredChecks"; add more jobs (a real server run) the same way.
+  test:
+    needs: gate
+    if: needs.gate.outputs.release == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test # <- your tests
+        run: mvn -B verify
+
   publish:
     name: Publish to every store
-    needs: build
+    needs: [build, test]
+    # Runs even after red tests, so that the run fails with a message naming them instead of skipping quietly.
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
     runs-on: ubuntu-latest
     environment: release
     permissions:
       contents: write
       issues: write
+      checks: read
+      actions: read
     env:
       GITHUB_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Stop unless the tests passed
+        if: needs.test.result != 'success'
+        run: |
+          echo "::error::The tests did not pass, nothing is released."
+          exit 1
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: release-files

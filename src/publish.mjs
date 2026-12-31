@@ -7,7 +7,9 @@ import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WORK_DIR } from './brand.mjs'
 import { STORES, fileOf, gameVersionsOf, loadArtifacts, workFile } from './context.mjs'
+import { requireChecks } from './gate.mjs'
 import * as github from './github.mjs'
+import { checkJar } from './jar.mjs'
 import { manualIssue } from './manual.mjs'
 import { labels, releaseType } from './platforms/common.mjs'
 
@@ -43,6 +45,49 @@ export async function plan(ctx, options = {}) {
     return out
 }
 
+/** The release of this version, on the commit being released, or a reason to stop. */
+async function ownRelease(ctx) {
+    const sha = ctx.env.GITHUB_SHA
+    let release = await github.findRelease(ctx, ctx.tag)
+    if (release && !release.draft && !github.readState(release.body)) {
+        throw new Error(`${ctx.tag} was released without this tool; nothing is added to it`)
+    }
+    if (release?.draft && sha && release.target_commitish !== sha) {
+        // Only a draft of this tool that reached no store is made again. Anything else may hold notes or the
+        // record of what was uploaded, so a person decides.
+        const state = github.readState(release.body)
+        if (!state || Object.keys(state.entries).length) {
+            throw new Error(`a draft ${ctx.tag} from another commit exists, written by hand or already used; publish or delete it`)
+        }
+        await github.gh(ctx).call('DELETE', `/releases/${release.id}`, { expect: 'none' })
+        release = undefined
+    }
+    if (release) return release
+    // GitHub ignores the target commit when the tag is already there.
+    const tagged = await github.tagCommit(ctx, ctx.tag)
+    if (tagged && sha && tagged !== sha) {
+        throw new Error(`the tag ${ctx.tag} already points at ${tagged.slice(0, 7)}, not at ${sha.slice(0, 7)}`)
+    }
+    return github.ensureRelease(ctx, ctx.tag, `${ctx.config.name} ${ctx.version}`, ctx.changelog)
+}
+
+/** 6: what was released first is the file every later question is about. */
+export async function releasedFiles(ctx, artifacts) {
+    if (!ctx.config.platforms.github) return artifacts
+    const release = await github.findRelease(ctx, ctx.tag)
+    const recorded = github.readState(release?.body)?.assets
+    if (!recorded) return artifacts
+    const present = await github.assets(ctx, release.id)
+    for (const item of artifacts) {
+        const asset = present.find((a) => a.name === item.file.name)
+        if (asset && recorded[asset.name] && asset.digest !== `sha256:${item.file.sha256}`) {
+            item.file = fileOf(asset.name, await github.downloadAsset(ctx, asset))
+            if (item.file.sha256 !== recorded[asset.name]) throw new Error(`${asset.name} on the release is not the file first released`)
+        }
+    }
+    return artifacts
+}
+
 /** State lives in the GitHub release notes; without GitHub (a local run) in the work folder. */
 async function openState(ctx, artifacts) {
     if (!ctx.config.platforms.github) {
@@ -52,25 +97,35 @@ async function openState(ctx, artifacts) {
         return { data, save: async () => workFile(ctx, name, JSON.stringify(data, null, 2)), finish: async () => {} }
     }
 
-    let release = await github.ensureRelease(ctx, ctx.tag, `${ctx.config.name} ${ctx.version}`, ctx.changelog)
+    let release = await ownRelease(ctx)
     const present = await github.assets(ctx, release.id)
+    const data = github.readState(release.body) ?? { entries: {} }
+    data.assets ??= {}
+    const save = async () => {
+        release = await github.patchRelease(ctx, release.id, { body: github.writeState(release.body, data) })
+    }
     for (const item of artifacts) {
-        let asset = present.find((a) => a.name === item.file.name)
+        const { name, sha256 } = item.file
+        let asset = present.find((a) => a.name === name)
         if (asset && asset.state !== 'uploaded') {
             await github.gh(ctx).call('DELETE', `/releases/assets/${asset.id}`, { expect: 'none' })
             asset = undefined
         }
-        if (!asset) await github.uploadAsset(ctx, release.id, item.file)
-        else if (asset.digest !== `sha256:${item.file.sha256}`) {
+        if (!asset) {
+            // Written down first, so a run that stops after the upload still recognises its own file.
+            data.assets[name] = sha256
+            await save()
+            await github.uploadAsset(ctx, release.id, item.file)
+        } else if (asset.digest !== `sha256:${sha256}`) {
             // A rebuild of the same version gives other bytes. What was released first is what every store gets.
-            item.file = fileOf(item.file.name, await github.downloadAsset(ctx, asset))
-            if (asset.digest && asset.digest !== `sha256:${item.file.sha256}`) throw new Error(`download of ${asset.name} is corrupt`)
-            ctx.log(`using the already released ${item.file.name}, not the rebuilt one`)
+            if (!data.assets[name]) {
+                throw new Error(`the release already holds a different ${name} that this tool did not upload; delete that file or the release`)
+            }
+            item.file = fileOf(name, await github.downloadAsset(ctx, asset))
+            if (item.file.sha256 !== data.assets[name]) throw new Error(`${name} on the release is not the file first released`)
+            checkJar(item.file.bytes, item.artifact.kind, ctx.version)
+            ctx.log(`using the already released ${name}, not the rebuilt one`)
         }
-    }
-    const data = github.readState(release.body) ?? { entries: {} }
-    const save = async () => {
-        release = await github.patchRelease(ctx, release.id, { body: github.writeState(release.body, data) })
     }
     await save()
     if (release.draft) release = await github.patchRelease(ctx, release.id, { draft: false, prerelease: releaseType(ctx.version) !== 'release' })
@@ -80,9 +135,12 @@ async function openState(ctx, artifacts) {
 async function send(ctx, store, item, state, options) {
     const { artifact, file } = item
     const key = `${store.id}:${artifact.id}`
-    const forced = options.retry?.includes(key) || options.retry?.includes(store.id)
     const entry = state.data.entries[key]
-    if (entry?.status === 'done' && !forced) return { key, result: 'already done', id: entry.id }
+    if (entry?.status === 'done') return { key, result: 'already done', id: entry.id }
+    // "Re-run failed jobs" repeats the input; it must not repeat the permission.
+    const run = ctx.env.GITHUB_RUN_ID
+    const asked = options.retry?.includes(key) || options.retry?.includes(store.id)
+    const forced = asked && !(run && entry?.run === run)
 
     if (!ctx.env[store.token]) throw new Error(`${store.token} is not set`)
     const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
@@ -108,12 +166,12 @@ async function send(ctx, store, item, state, options) {
     }
 
     for (let attempt = 1; ; attempt++) {
-        state.data.entries[key] = { status: 'sending', at: Date.now() }
+        state.data.entries[key] = { status: 'sending', at: Date.now(), ...(forced && run ? { run } : {}) }
         // If this write fails, nothing is sent.
         await state.save()
+        let uploaded
         try {
-            const { id } = await store.upload(ctx, artifact, prepared, file)
-            return await done(id, 'uploaded')
+            uploaded = await store.upload(ctx, artifact, prepared, file)
         } catch (error) {
             if (error.kind === 'rejected') {
                 delete state.data.entries[key]
@@ -130,6 +188,8 @@ async function send(ctx, store, item, state, options) {
             if (now?.state === 'present') return done(now.id, 'uploaded (the answer was lost)')
             throw new Error(`${error.message}. Unknown whether it arrived, so it is not sent again now; run the job again later`)
         }
+        // Outside the try: a failed state write here must leave "sending" behind.
+        return done(uploaded.id, 'uploaded')
     }
 }
 
@@ -149,6 +209,14 @@ async function announce(ctx, state, url) {
 export async function publish(ctx, options = {}) {
     if (!ctx.changelog) throw new Error(`the changelog has no section for ${ctx.version}`)
     const artifacts = loadArtifacts(ctx, options)
+    // CurseForge cannot be asked what it already has, so the state in the GitHub release is the only memory.
+    if (ctx.config.platforms.curseforge && !ctx.config.platforms.github) {
+        const lost = `without "platforms.github" the publish state lives in ${WORK_DIR}/ and CurseForge could get a file twice`
+        if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw new Error(`refused: ${lost}. Add "github": {} to "platforms"`)
+        ctx.log(`WARNING: ${lost}; keep that folder`)
+    }
+    // Before the release and its tag exist: a red commit leaves nothing behind.
+    await requireChecks(ctx, options)
     const state = await openState(ctx, artifacts)
     const results = []
     for (const item of artifacts) {

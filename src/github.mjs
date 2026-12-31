@@ -47,6 +47,14 @@ export async function ensureRelease(ctx, tag, name, body) {
     }
 }
 
+/** The commit a tag names, or undefined without such a tag. */
+export async function tagCommit(ctx, tag) {
+    const { find, call } = gh(ctx)
+    const ref = await find(`/git/ref/tags/${encodeURIComponent(tag)}`)
+    if (!ref) return undefined
+    return ref.object.type === 'tag' ? (await call('GET', `/git/tags/${ref.object.sha}`)).object.sha : ref.object.sha
+}
+
 export const assets = async (ctx, releaseId) =>
     list(await gh(ctx).call('GET', `/releases/${releaseId}/assets?per_page=100`), 'release assets')
 

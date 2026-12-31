@@ -65,7 +65,8 @@ export function prepare(ctx, { today = new Date().toISOString().slice(0, 10) } =
     const released = lastRelease(ctx)
     const current = currentVersion(ctx.root, ctx.config)
     // Bumped but not tagged yet: a release is on its way, so do not stack a second one on it.
-    if (released && compareVersions(current, released) > 0 && changelogFor(ctx.root, ctx.config, current)) {
+    // Also before the very first tag exists: the publish job makes it after this job has looked.
+    if ((!released || compareVersions(current, released) > 0) && changelogFor(ctx.root, ctx.config, current)) {
         return { reason: `${current} is waiting to be released` }
     }
     const commits = commitsSince(ctx, released)

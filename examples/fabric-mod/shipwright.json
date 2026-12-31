@@ -12,6 +12,7 @@
   ],
   "java": [25],
   "dependencies": [{ "name": "Fabric API", "required": true, "modrinth": "fabric-api", "curseforge": "fabric-api" }],
+  "requiredChecks": ["test"],
   "platforms": {
     "github": {},
     "modrinth": { "project": "my-mod" },

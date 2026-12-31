@@ -10,6 +10,7 @@ Unknown top-level and platform keys are errors. Paths stay inside the repository
 | `tag` | Git tag shape, default `v{version}`. |
 | `changelog` | Default `CHANGELOG.md`. |
 | `artifacts[]` | `id`, `path` (`{version}` allowed), `kind` (`plugin`, `fabric`, `neoforge`, `forge`), `loaders`; `environment` (`Server`, `Client`; mods on CurseForge), `gameVersions` (overrides the shared list). Empty for a project that only prepares releases. |
+| `requiredChecks` | Names of the checks that must be green on the released commit, e.g. `["test", "e2e / e2e *"]`. Required in Actions (with `checks: read` and `actions: read`); `[]` releases untested and says so. |
 | `supportedVersions` | File holding `{"versions": [...]}`, default `supported-versions.json`. |
 | `java` | Java versions, listed on CurseForge mod files. |
 | `dependencies[]` | `name`, `required`, `modrinth` (slug), `curseforge` (slug), `url` (for Hangar). |

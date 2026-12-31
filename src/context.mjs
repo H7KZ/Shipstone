@@ -17,6 +17,9 @@ export function createContext({ root = '.', config: file, env = process.env, ver
     const config = loadConfig(base, file)
     const secrets = SECRET_NAMES.map((n) => env[n]).filter(Boolean)
     const release = version ?? currentVersion(base, config)
+    // A webhook address is a secret in its parts too: with the query cut off, and its last path segment.
+    const hook = env.DISCORD_WEBHOOK?.split('?')[0]
+    if (hook) secrets.push(hook, hook.split('/').at(-1))
     return {
         root: base,
         config,

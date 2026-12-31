@@ -40,7 +40,7 @@ export function createHttp({ env = {}, secrets = [], timeoutMs = 60_000, retryDe
     }
 
     async function once(method, url, { headers = {}, body, json, expect = 'json' }) {
-        const where = `${method} ${redact(url.replace(/\?.*/, ''))}`
+        const where = `${method} ${redact(url).replace(/\?.*/, '')}`
         const init = {
             method,
             headers: { 'user-agent': USER_AGENT, accept: expect === 'text' ? '*/*' : 'application/json', ...headers },

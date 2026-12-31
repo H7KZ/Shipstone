@@ -74,7 +74,13 @@ async function claimOnStores(ctx, version, tag, previouslyTested) {
     const state = github.readState(latest.body)
     if (!state) return ['files not touched: this release was made before the tool, add the version by hand']
     const notes = []
+    const tested = [...new Set([...previouslyTested, ...(state.added ?? [])])]
     for (const artifact of ctx.config.artifacts) {
+        // Its own version list was not what the test ran on.
+        if (artifact.gameVersions) {
+            notes.push(`${artifact.id}: has its own "gameVersions", left alone`)
+            continue
+        }
         for (const store of [modrinth, curseforge]) {
             const id = state.entries[`${store.id}:${artifact.id}`]?.id
             if (!ctx.config.platforms[store.id] || !store.supports(ctx, artifact)) continue
@@ -83,12 +89,16 @@ async function claimOnStores(ctx, version, tag, previouslyTested) {
                 continue
             }
             try {
-                await store.addGameVersion(ctx, artifact, id, version, previouslyTested)
+                await store.addGameVersion(ctx, artifact, id, version, tested)
                 notes.push(`${store.id}: ${version} added to ${artifact.id}`)
             } catch (error) {
                 notes.push(`${store.id}: FAILED ${ctx.http.redact(error.message)}`)
             }
         }
+    }
+    if (!notes.some((n) => n.includes('FAILED'))) {
+        state.added = [...new Set([...(state.added ?? []), version])]
+        await github.patchRelease(ctx, latest.id, { body: github.writeState(latest.body, state) })
     }
     for (const store of ['hangar', 'spigot']) {
         if (ctx.config.platforms[store]) notes.push(`${store}: no public API for this, tick ${version} by hand (or it comes with the next release)`)

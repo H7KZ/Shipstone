@@ -5,7 +5,7 @@ import { CONFIG_FILE } from './brand.mjs'
 
 const KINDS = ['plugin', 'fabric', 'neoforge', 'forge']
 const KEYS = {
-    '': ['$schema', 'name', 'version', 'tag', 'changelog', 'artifacts', 'supportedVersions', 'java', 'dependencies', 'listing', 'platforms', 'sync'],
+    '': ['$schema', 'name', 'version', 'tag', 'changelog', 'artifacts', 'supportedVersions', 'java', 'dependencies', 'listing', 'platforms', 'sync', 'requiredChecks'],
     version: ['file', 'pattern', 'files'],
     listing: ['name', 'summary', 'description', 'links', 'license', 'icon', 'gallery', 'overrides'],
     platforms: ['github', 'modrinth', 'hangar', 'curseforge', 'spigot'],
@@ -60,6 +60,10 @@ export function loadConfig(root, file = CONFIG_FILE) {
         need(KINDS.includes(artifact.kind), `artifact ${artifact.id}: "kind" is one of ${KINDS.join(', ')}`)
         need(artifact.loaders?.length, `artifact ${artifact.id} needs "loaders"`)
     }
+    need((config.listing?.gallery ?? []).every((g) => g.title && g.file), 'every "listing.gallery" entry needs "file" and "title"')
+    const checks = config.requiredChecks
+    need(checks === undefined || (Array.isArray(checks) && checks.every((c) => typeof c === 'string' && c.replace('*', ''))),
+        '"requiredChecks" is a list of check names')
     const platforms = config.platforms ?? {}
     need(!platforms.modrinth || platforms.modrinth.project, 'platforms.modrinth needs "project"')
     need(!platforms.hangar || /^[A-Za-z0-9_-]+$/.test(platforms.hangar.project ?? ''), 'platforms.hangar needs "project"')
