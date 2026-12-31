@@ -1,0 +1,23 @@
+{
+  "name": "mc-shipwright",
+  "version": "0.1.0",
+  "description": "One release action for Minecraft plugins and mods: publish to every platform, verify, watch for drift and new Minecraft versions.",
+  "type": "module",
+  "bin": {
+    "mc-shipwright": "bin/mc-shipwright.mjs"
+  },
+  "files": [
+    "bin",
+    "src",
+    "templates",
+    "action.yml"
+  ],
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "test": "node --test \"test/*.test.mjs\"",
+    "mutations": "node test/mutations.mjs"
+  },
+  "license": "MIT"
+}

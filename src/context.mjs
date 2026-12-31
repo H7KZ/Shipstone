@@ -1,0 +1,67 @@
+// Everything one command needs, and the files it works on.
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { basename, join, resolve } from 'node:path'
+import { WORK_DIR } from './brand.mjs'
+import { artifactPath, changelogFor, currentVersion, loadConfig, supportedVersions, tagFor } from './config.mjs'
+import { createHttp } from './http.mjs'
+import { checkJar, hashes } from './jar.mjs'
+import { curseforge } from './platforms/curseforge.mjs'
+import { hangar } from './platforms/hangar.mjs'
+import { modrinth } from './platforms/modrinth.mjs'
+
+export const STORES = [modrinth, hangar, curseforge]
+const SECRET_NAMES = ['GITHUB_TOKEN', 'MODRINTH_TOKEN', 'HANGAR_API_KEY', 'CURSEFORGE_TOKEN', 'DISCORD_WEBHOOK']
+
+export function createContext({ root = '.', config: file, env = process.env, version, log = console.log, httpOptions } = {}) {
+    const base = resolve(root)
+    const config = loadConfig(base, file)
+    const secrets = SECRET_NAMES.map((n) => env[n]).filter(Boolean)
+    const release = version ?? currentVersion(base, config)
+    return {
+        root: base,
+        config,
+        env,
+        secrets,
+        http: createHttp({ env, secrets, ...httpOptions }),
+        version: release,
+        tag: tagFor(config, release),
+        changelog: changelogFor(base, config, release),
+        log: (line) => log(secrets.reduce((out, s) => out.replaceAll(s, '***'), line)),
+    }
+}
+
+export function fileOf(name, bytes) {
+    return { name, bytes, ...hashes(bytes) }
+}
+
+/** `sha256sum` output from the build job: the publish job accepts only exactly these files. */
+function expected(path) {
+    const map = new Map()
+    for (const line of readFileSync(path, 'utf8').split(/\r?\n/)) {
+        const found = /^([0-9a-f]{64})[ *]+(.+)$/.exec(line.trim())
+        if (found) map.set(basename(found[2]), found[1])
+    }
+    return map
+}
+
+export function loadArtifacts(ctx, { expect } = {}) {
+    const sums = expect ? expected(expect) : undefined
+    return ctx.config.artifacts.map((artifact) => {
+        const path = artifactPath(ctx.root, artifact, ctx.version)
+        if (!existsSync(path)) throw new Error(`the built file is missing: ${path}`)
+        const file = fileOf(basename(path), readFileSync(path))
+        if (sums && sums.get(file.name) !== file.sha256) throw new Error(`${file.name} is not the file the build job produced`)
+        checkJar(file.bytes, artifact.kind, ctx.version)
+        return { artifact, file }
+    })
+}
+
+export const gameVersionsOf = (ctx, artifact) => supportedVersions(ctx.root, ctx.config, artifact)
+
+export function workFile(ctx, name, content) {
+    const dir = join(ctx.root, WORK_DIR)
+    mkdirSync(dir, { recursive: true })
+    const path = join(dir, name)
+    writeFileSync(path, content)
+    return path
+}

@@ -1,0 +1,113 @@
+# Copy to .github/workflows/minecraft-versions.yml. Replace SHIPWRIGHT_SHA with the commit you reviewed.
+# A new Minecraft version is noticed, the newest release is tested on it, and only a green run is listed.
+# The one thing to write yourself: scripts/test-minecraft-version.sh in your repository. It gets MC_VERSION and
+# PAPER_BUILD, exits 0 when the plugin works, 75 when it cannot be tested yet, and anything else when it does not work.
+name: minecraft-versions
+
+on:
+  schedule:
+    - cron: '41 4 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: minecraft-versions
+  cancel-in-progress: false
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    outputs:
+      candidates: ${{ steps.detect.outputs.candidates }}
+      any: ${{ steps.detect.outputs.any }}
+      tag: ${{ steps.detect.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - id: detect
+        uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        with:
+          command: detect
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  test:
+    needs: detect
+    if: needs.detect.outputs.any == 'true' && needs.detect.outputs.tag != ''
+    strategy:
+      fail-fast: false
+      matrix:
+        candidate: ${{ fromJSON(needs.detect.outputs.candidates) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      # The released source is tested, so a green run speaks for the released files.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ needs.detect.outputs.tag }}
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Test on a real server
+        env:
+          MC_VERSION: ${{ matrix.candidate.version }}
+          PAPER_BUILD: ${{ matrix.candidate.paperBuild }}
+        run: |
+          set +e
+          bash scripts/test-minecraft-version.sh
+          code=$?
+          case "$code" in 0) result=green ;; 75) result=skipped ;; *) result=red ;; esac
+          echo "$result" > result.txt
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: result-${{ matrix.candidate.version }}
+          path: result.txt
+
+  record:
+    needs: [detect, test]
+    if: ${{ !cancelled() && needs.detect.outputs.any == 'true' && needs.detect.outputs.tag != '' }}
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        candidate: ${{ fromJSON(needs.detect.outputs.candidates) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: result-${{ matrix.candidate.version }}
+      - id: result
+        run: |
+          case "$(cat result.txt)" in green) r=green ;; red) r=red ;; *) r=skipped ;; esac
+          echo "result=$r" >> "$GITHUB_OUTPUT"
+      - if: steps.result.outputs.result != 'skipped'
+        uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        with:
+          command: record
+          args: |
+            --version
+            ${{ matrix.candidate.version }}
+            --paper-build
+            ${{ matrix.candidate.paperBuild }}
+            --result
+            ${{ steps.result.outputs.result }}
+            --tag
+            ${{ needs.detect.outputs.tag }}
+            --run-url
+            ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}

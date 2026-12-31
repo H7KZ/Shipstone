@@ -1,0 +1,143 @@
+{
+ "properties": {
+  "changelog": {
+   "nullable": true,
+   "type": "string"
+  },
+  "dependencies": {
+   "items": {
+    "properties": {
+     "dependency_type": {
+      "enum": [
+       "required",
+       "optional",
+       "incompatible",
+       "embedded"
+      ],
+      "type": "string"
+     },
+     "file_name": {
+      "nullable": true,
+      "type": "string"
+     },
+     "project_id": {
+      "nullable": true,
+      "type": "string"
+     },
+     "version_id": {
+      "nullable": true,
+      "type": "string"
+     }
+    },
+    "required": [
+     "dependency_type"
+    ],
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "environment": {
+   "enum": [
+    "client_and_server",
+    "client_only",
+    "client_only_server_optional",
+    "singleplayer_only",
+    "server_only",
+    "server_only_client_optional",
+    "dedicated_server_only",
+    "client_or_server",
+    "client_or_server_prefers_both"
+   ],
+   "type": "string"
+  },
+  "featured": {
+   "type": "boolean"
+  },
+  "file_parts": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "file_types": {
+   "additionalProperties": {
+    "enum": [
+     "required-resource-pack",
+     "optional-resource-pack",
+     "sources-jar",
+     "dev-jar",
+     "javadoc-jar",
+     "unknown",
+     "signature"
+    ],
+    "type": "string"
+   },
+   "type": "object"
+  },
+  "game_versions": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "loaders": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "name": {
+   "type": "string"
+  },
+  "primary_file": {
+   "type": "string"
+  },
+  "project_id": {
+   "type": "string"
+  },
+  "requested_status": {
+   "enum": [
+    "listed",
+    "archived",
+    "draft",
+    "unlisted"
+   ],
+   "nullable": true,
+   "type": "string"
+  },
+  "status": {
+   "enum": [
+    "listed",
+    "archived",
+    "draft",
+    "unlisted",
+    "scheduled",
+    "unknown"
+   ],
+   "type": "string"
+  },
+  "version_number": {
+   "type": "string"
+  },
+  "version_type": {
+   "enum": [
+    "release",
+    "beta",
+    "alpha"
+   ],
+   "type": "string"
+  }
+ },
+ "required": [
+  "file_parts",
+  "project_id",
+  "name",
+  "version_number",
+  "game_versions",
+  "version_type",
+  "loaders",
+  "featured",
+  "dependencies"
+ ],
+ "type": "object"
+}

@@ -1,0 +1,19 @@
+{
+  "name": "MyMod",
+  "version": { "file": "gradle.properties", "pattern": "^mod_version=([^\\s]+)" },
+  "artifacts": [
+    {
+      "id": "neoforge",
+      "path": "build/libs/mymod-{version}.jar",
+      "kind": "neoforge",
+      "loaders": ["neoforge"],
+      "environment": ["Server", "Client"]
+    }
+  ],
+  "java": [25],
+  "platforms": {
+    "github": {},
+    "modrinth": { "project": "my-mod" },
+    "curseforge": { "projectId": 123456, "type": "mod", "slug": "my-mod" }
+  }
+}

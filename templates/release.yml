@@ -1,0 +1,123 @@
+# Copy to .github/workflows/release.yml and adjust the three marked places: the branch, the build and the jar path.
+# Replace SHIPWRIGHT_SHA with the full commit of the mc-shipwright release you reviewed.
+#
+# Merging the release pull request releases. For one approval click instead, add a required reviewer to the
+# environment "release"; nothing in this file changes.
+name: release
+
+on:
+  push:
+    branches: [main] # <- your default branch
+  workflow_dispatch:
+    inputs:
+      retry:
+        description: 'Send again after you checked the site, e.g. curseforge:plugin'
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  pull-request:
+    name: Keep the release pull request current
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        with:
+          command: prepare
+          args: --pr
+        env:
+          # With the workflow token the pull request's checks wait for a click; a token of your own avoids that.
+          GITHUB_TOKEN: ${{ secrets.RELEASE_PR_TOKEN || github.token }}
+
+  gate:
+    name: Is there a release to make?
+    runs-on: ubuntu-latest
+    outputs:
+      release: ${{ steps.status.outputs.release }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: status
+        uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        with:
+          command: status
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+
+  build:
+    name: Build (no store tokens here)
+    needs: gate
+    if: needs.gate.outputs.release == 'true' || github.event_name == 'workflow_dispatch'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Build # <- your build
+        run: mvn -B clean package
+      - name: Checksums
+        run: sha256sum target/*.jar > SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-files
+          path: |
+            target/*.jar
+            SHA256SUMS
+          if-no-files-found: error
+
+  publish:
+    name: Publish to every store
+    needs: build
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: write
+      issues: write
+    env:
+      GITHUB_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: release-files
+      - uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        with:
+          command: publish
+          args: |
+            --expect
+            SHA256SUMS
+            --retry
+            ${{ inputs.retry || 'none' }}
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          HANGAR_API_KEY: ${{ secrets.HANGAR_API_KEY }}
+          CURSEFORGE_TOKEN: ${{ secrets.CURSEFORGE_TOKEN }}
+          DISCORD_WEBHOOK: ${{ secrets.DISCORD_WEBHOOK }}
+      - name: Do all stores show it?
+        uses: H7KZ/mc-shipwright@SHIPWRIGHT_SHA
+        with:
+          command: verify
+          args: |
+            --wait
+            10
+        env:
+          MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
+          HANGAR_API_KEY: ${{ secrets.HANGAR_API_KEY }}

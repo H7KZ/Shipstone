@@ -1,0 +1,114 @@
+// Loads shipwright.json, the one source of truth, and everything it points at.
+import { existsSync, readFileSync, realpathSync } from 'node:fs'
+import { isAbsolute, join, relative, resolve } from 'node:path'
+import { CONFIG_FILE } from './brand.mjs'
+
+const KINDS = ['plugin', 'fabric', 'neoforge', 'forge']
+const KEYS = {
+    '': ['$schema', 'name', 'version', 'tag', 'changelog', 'artifacts', 'supportedVersions', 'java', 'dependencies', 'listing', 'platforms', 'sync'],
+    version: ['file', 'pattern', 'files'],
+    listing: ['name', 'summary', 'description', 'links', 'license', 'icon', 'gallery', 'overrides'],
+    platforms: ['github', 'modrinth', 'hangar', 'curseforge', 'spigot'],
+    sync: ['overwrite', 'maxWrites'],
+    'platforms.github': ['repository'],
+    'platforms.modrinth': ['project', 'categories'],
+    'platforms.hangar': ['project', 'channel', 'category'],
+    'platforms.curseforge': ['projectId', 'type', 'slug'],
+    'platforms.spigot': ['resourceId'],
+}
+
+function known(object, path) {
+    if (object === undefined) return
+    if (typeof object !== 'object' || object === null || Array.isArray(object)) throw new Error(`${path || 'config'} must be an object`)
+    for (const key of Object.keys(object)) {
+        if (!KEYS[path].includes(key)) throw new Error(`unknown key "${path ? path + '.' : ''}${key}" in ${CONFIG_FILE}`)
+    }
+}
+
+const need = (condition, message) => {
+    if (!condition) throw new Error(`${CONFIG_FILE}: ${message}`)
+}
+
+/** A path named by the config, which must stay inside the repository (links included). */
+export function inside(root, path) {
+    const full = resolve(root, path)
+    const real = existsSync(full) ? realpathSync(full) : full
+    const base = existsSync(full) ? realpathSync(root) : resolve(root)
+    const rel = relative(base, real)
+    need(rel !== '' && !rel.startsWith('..') && !isAbsolute(rel), `path leaves the repository: ${path}`)
+    return full
+}
+
+export const read = (root, path) => readFileSync(inside(root, path), 'utf8')
+
+export function loadConfig(root, file = CONFIG_FILE) {
+    const config = JSON.parse(read(root, file))
+    known(config, '')
+    for (const path of ['version', 'listing', 'sync']) known(config[path], path)
+    known(config.platforms, 'platforms')
+    for (const name of Object.keys(config.platforms ?? {})) known(config.platforms[name], `platforms.${name}`)
+
+    need(config.name, '"name" is required')
+    need(config.version?.file && config.version?.pattern, '"version.file" and "version.pattern" are required')
+    need(Array.isArray(config.artifacts), '"artifacts" is required (empty for a library that only prepares releases)')
+    const ids = new Set()
+    for (const artifact of config.artifacts) {
+        need(/^[a-z0-9-]+$/.test(artifact.id ?? ''), 'every artifact needs an "id" of a-z, 0-9 and -')
+        need(!ids.has(artifact.id), `two artifacts have the id ${artifact.id}`)
+        ids.add(artifact.id)
+        need(artifact.path, `artifact ${artifact.id} needs a "path"`)
+        need(KINDS.includes(artifact.kind), `artifact ${artifact.id}: "kind" is one of ${KINDS.join(', ')}`)
+        need(artifact.loaders?.length, `artifact ${artifact.id} needs "loaders"`)
+    }
+    const platforms = config.platforms ?? {}
+    need(!platforms.modrinth || platforms.modrinth.project, 'platforms.modrinth needs "project"')
+    need(!platforms.hangar || /^[A-Za-z0-9_-]+$/.test(platforms.hangar.project ?? ''), 'platforms.hangar needs "project"')
+    need(!platforms.curseforge || (Number.isInteger(platforms.curseforge.projectId) && ['mod', 'bukkit'].includes(platforms.curseforge.type)),
+        'platforms.curseforge needs a numeric "projectId" and "type": "mod" or "bukkit"')
+    need(!platforms.spigot || Number.isInteger(platforms.spigot.resourceId), 'platforms.spigot needs a numeric "resourceId"')
+    return { ...config, platforms, tag: config.tag ?? 'v{version}' }
+}
+
+/** Every match of a one-group pattern, as [start, end] of the group. */
+export function matches(text, pattern) {
+    const found = [...text.matchAll(new RegExp(pattern, 'gmd'))]
+    if (!found.length || found.some((m) => !m.indices[1])) throw new Error(`pattern ${pattern} matched nothing`)
+    return found.map((m) => ({ value: m[1], at: m.indices[1] }))
+}
+
+export const VERSION_SHAPE = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?$/
+
+export function currentVersion(root, config) {
+    const { file, pattern } = config.version
+    const value = matches(read(root, file), pattern)[0].value
+    if (!VERSION_SHAPE.test(value)) throw new Error(`${file} holds "${value}", which is not a release version`)
+    return value
+}
+
+export const tagFor = (config, version) => config.tag.replace('{version}', version)
+
+/** The tested Minecraft versions: the only ones ever claimed as supported. */
+export function supportedVersions(root, config, artifact) {
+    if (artifact?.gameVersions) return artifact.gameVersions
+    const file = config.supportedVersions ?? 'supported-versions.json'
+    const list = JSON.parse(read(root, file)).versions
+    if (!Array.isArray(list) || !list.length || !list.every((v) => /^\d+(\.\d+){1,2}$/.test(v))) {
+        throw new Error(`${file} must hold {"versions": ["1.21.11", ...]}`)
+    }
+    return list
+}
+
+/** The CHANGELOG section of one version, without its heading. */
+export function changelogFor(root, config, version) {
+    const file = config.changelog ?? 'CHANGELOG.md'
+    if (!existsSync(join(root, file))) return undefined
+    const lines = read(root, file).split(/\r?\n/)
+    const start = lines.findIndex((l) => /^## /.test(l) && l.replace(/^## \[?v?/, '').split(/[\]\s]/)[0] === version)
+    if (start < 0) return undefined
+    const end = lines.findIndex((l, i) => i > start && /^## /.test(l))
+    return lines.slice(start + 1, end < 0 ? undefined : end).join('\n').trim() || undefined
+}
+
+export function artifactPath(root, artifact, version) {
+    return inside(root, artifact.path.replaceAll('{version}', version))
+}

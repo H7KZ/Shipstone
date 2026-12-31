@@ -1,0 +1,71 @@
+# mc-shipwright
+
+Merge a pull request; your Minecraft plugin or mod is released to GitHub, Modrinth, Hangar and CurseForge. A weekly
+job says where the store pages have drifted from your repository, and a new Minecraft version is listed only after your
+tests are green on it. No dependencies, Node 22 or newer.
+
+| | Release upload | Listing text | New Minecraft version | 
+|---|---|---|---|
+| GitHub | yes | - | - |
+| Modrinth | yes | yes | added to the file |
+| Hangar (plugins) | yes | description only | by hand |
+| CurseForge (mods and Bukkit plugins) | yes | by hand (no API) | added to the file |
+| SpigotMC | by hand: an issue with the text to paste (no API) | by hand | by hand |
+
+## Ten minutes
+
+1. **Config.** In your repository:
+
+   ```bash
+   npx github:H7KZ/mc-shipwright init
+   ```
+
+   Edit `shipwright.json` ([every key](docs/CONFIG.md), [examples](examples/)).
+2. **Tested versions.** Add `supported-versions.json`, listing only versions you have run:
+
+   ```json
+   { "versions": ["1.21.10", "1.21.11"] }
+   ```
+3. **Changelog.** `CHANGELOG.md` with a `## 1.0.0` section for your current version, or let the release pull request
+   write it.
+4. **See what would be sent**, without any token (build first):
+
+   ```bash
+   npx github:H7KZ/mc-shipwright plan
+   npx github:H7KZ/mc-shipwright check
+   ```
+5. **Workflows.** Copy [templates/](templates/) into `.github/workflows/`, replace `SHIPWRIGHT_SHA` with the commit you
+   reviewed, and adjust the branch and build lines.
+6. **Tokens.** Follow [SETUP.md](SETUP.md).
+
+## How a release runs
+
+1. Commits named `feat:`, `fix:`, `perf:` (or with `!`) update a pull request from `release/next`: next version, every
+   file that holds it, the changelog. Notes you write under `## [Unreleased]` replace the generated list.
+2. Merging it builds (a job without store tokens), then publishes the file whose checksum the build job wrote.
+3. If anything stops half way, run it again. Each store is asked first; an upload whose answer was lost is never sent
+   again blindly. CurseForge hides files under review, so there you are asked to look, then run with
+   `retry: curseforge:<artifact id>`.
+
+**One click instead of none:** add a required reviewer to the GitHub environment `release`.
+
+## Commands
+
+`status`, `plan`, `publish`, `verify`, `prepare`, `check`, `report`, `sync`, `detect`, `record`, `manual`, `hide`,
+`init`. `npx github:H7KZ/mc-shipwright --help` describes them.
+
+## What it does not do
+
+- Create accounts, projects or listings.
+- Use undocumented or internal store APIs, or automate a website.
+- Change a listing field you did not name in `sync.overwrite` (an icon or gallery image that is missing is added).
+- Claim a Minecraft version nobody tested.
+
+## Develop
+
+```bash
+node --test "test/*.test.mjs"
+node test/mutations.mjs
+```
+
+[How it is tested](docs/TESTING.md). [Security](SECURITY.md). MIT.

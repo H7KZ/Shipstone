@@ -1,0 +1,24 @@
+{
+  "name": "MyPlugin",
+  "version": {
+    "file": "pom.xml",
+    "pattern": "<revision>([^<]+)</revision>",
+    "files": [{ "file": "src/main/resources/plugin.yml", "pattern": "^version: ([^\\s]+)" }]
+  },
+  "artifacts": [
+    { "id": "plugin", "path": "target/MyPlugin-{version}.jar", "kind": "plugin", "loaders": ["paper", "spigot"] }
+  ],
+  "listing": {
+    "summary": "One line that says what it does.",
+    "description": "store/DESCRIPTION.md",
+    "license": "MIT",
+    "links": { "source": "https://github.com/you/MyPlugin", "issues": "https://github.com/you/MyPlugin/issues" }
+  },
+  "platforms": {
+    "github": {},
+    "modrinth": { "project": "my-plugin" },
+    "hangar": { "project": "MyPlugin" },
+    "curseforge": { "projectId": 123456, "type": "bukkit", "slug": "my-plugin" },
+    "spigot": { "resourceId": 123456 }
+  }
+}

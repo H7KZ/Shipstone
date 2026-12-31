@@ -1,0 +1,12 @@
+{
+  "name": "MyPlugin",
+  "version": { "file": "gradle.properties", "pattern": "^version=([^\\s]+)" },
+  "artifacts": [
+    { "id": "plugin", "path": "build/libs/MyPlugin-{version}.jar", "kind": "plugin", "loaders": ["paper", "folia"] }
+  ],
+  "platforms": {
+    "github": {},
+    "modrinth": { "project": "my-plugin" },
+    "hangar": { "project": "MyPlugin" }
+  }
+}

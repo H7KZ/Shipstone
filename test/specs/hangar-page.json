@@ -1,0 +1,12 @@
+{
+ "properties": {
+  "content": {
+   "minLength": 1,
+   "type": "string"
+  }
+ },
+ "required": [
+  "content"
+ ],
+ "type": "object"
+}

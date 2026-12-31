@@ -1,0 +1,25 @@
+# shipwright.json
+
+Unknown top-level and platform keys are errors. Paths stay inside the repository.
+
+| Key | Meaning |
+|---|---|
+| `name` | Display name. A release is called `<name> v<version>`. |
+| `version.file`, `version.pattern` | Where the version is read. The pattern is a regular expression with one group. |
+| `version.files` | More `{file, pattern}` to bump. Every match of a pattern must equal the current version. |
+| `tag` | Git tag shape, default `v{version}`. |
+| `changelog` | Default `CHANGELOG.md`. |
+| `artifacts[]` | `id`, `path` (`{version}` allowed), `kind` (`plugin`, `fabric`, `neoforge`, `forge`), `loaders`; `environment` (`Server`, `Client`; mods on CurseForge), `gameVersions` (overrides the shared list). Empty for a project that only prepares releases. |
+| `supportedVersions` | File holding `{"versions": [...]}`, default `supported-versions.json`. |
+| `java` | Java versions, listed on CurseForge mod files. |
+| `dependencies[]` | `name`, `required`, `modrinth` (slug), `curseforge` (slug), `url` (for Hangar). |
+| `listing` | `name`, `summary`, `description` (file), `links` (`source`, `issues`, `wiki`, `discord`), `license`, `icon`, `gallery[]` (`file`, `title`, `description`, `featured`), `overrides.<platform>`. |
+| `platforms.github` | `repository` (`owner/name`); in Actions it is found by itself. |
+| `platforms.modrinth` | `project`, `categories`. |
+| `platforms.hangar` | `project`, `channel` (default `Release`), `category`. |
+| `platforms.curseforge` | `projectId`, `type` (`bukkit` for plugins, `mod`), `slug`. |
+| `platforms.spigot` | `resourceId`. |
+| `sync.overwrite` | Fields the repository may overwrite, e.g. `["modrinth.description", "hangar.description"]`. Everything else is only reported. |
+| `sync.maxWrites` | Default 5 per run. |
+
+A SpigotMC description is converted from Markdown to BBCode, unless the file ends in `.bbcode`.

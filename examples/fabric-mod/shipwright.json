@@ -1,0 +1,20 @@
+{
+  "name": "MyMod",
+  "version": { "file": "gradle.properties", "pattern": "^mod_version=([^\\s]+)" },
+  "artifacts": [
+    {
+      "id": "fabric",
+      "path": "build/libs/mymod-{version}.jar",
+      "kind": "fabric",
+      "loaders": ["fabric"],
+      "environment": ["Server", "Client"]
+    }
+  ],
+  "java": [25],
+  "dependencies": [{ "name": "Fabric API", "required": true, "modrinth": "fabric-api", "curseforge": "fabric-api" }],
+  "platforms": {
+    "github": {},
+    "modrinth": { "project": "my-mod" },
+    "curseforge": { "projectId": 123456, "type": "mod", "slug": "my-mod" }
+  }
+}

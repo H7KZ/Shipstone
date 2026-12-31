@@ -1,0 +1,120 @@
+{
+ "properties": {
+  "additional_categories": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "body": {
+   "type": "string"
+  },
+  "categories": {
+   "items": {
+    "type": "string"
+   },
+   "type": "array"
+  },
+  "client_side": {
+   "enum": [
+    "required",
+    "optional",
+    "unsupported"
+   ],
+   "type": "string"
+  },
+  "description": {
+   "type": "string"
+  },
+  "discord_url": {
+   "nullable": true,
+   "type": "string"
+  },
+  "donation_urls": {
+   "items": {
+    "properties": {
+     "id": {
+      "type": "string"
+     },
+     "platform": {
+      "type": "string"
+     },
+     "url": {
+      "type": "string"
+     }
+    },
+    "type": "object"
+   },
+   "type": "array"
+  },
+  "issues_url": {
+   "nullable": true,
+   "type": "string"
+  },
+  "license_id": {
+   "type": "string"
+  },
+  "license_url": {
+   "nullable": true,
+   "type": "string"
+  },
+  "moderation_message": {
+   "nullable": true,
+   "type": "string"
+  },
+  "moderation_message_body": {
+   "nullable": true,
+   "type": "string"
+  },
+  "requested_status": {
+   "enum": [
+    "approved",
+    "archived",
+    "unlisted",
+    "private",
+    "draft"
+   ],
+   "nullable": true,
+   "type": "string"
+  },
+  "server_side": {
+   "enum": [
+    "required",
+    "optional",
+    "unsupported"
+   ],
+   "type": "string"
+  },
+  "slug": {
+   "type": "string"
+  },
+  "source_url": {
+   "nullable": true,
+   "type": "string"
+  },
+  "status": {
+   "enum": [
+    "approved",
+    "archived",
+    "rejected",
+    "draft",
+    "unlisted",
+    "processing",
+    "withheld",
+    "scheduled",
+    "private",
+    "unknown"
+   ],
+   "type": "string"
+  },
+  "title": {
+   "type": "string"
+  },
+  "wiki_url": {
+   "nullable": true,
+   "type": "string"
+  }
+ },
+ "required": [],
+ "type": "object"
+}

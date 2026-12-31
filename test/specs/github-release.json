@@ -1,0 +1,13 @@
+{
+ "$comment": "Written by hand from https://docs.github.com/en/rest/releases/releases#create-a-release (read 2026-12-31).",
+ "type": "object",
+ "required": ["tag_name"],
+ "properties": {
+  "tag_name": {"type": "string", "minLength": 1},
+  "target_commitish": {"type": "string"},
+  "name": {"type": "string"},
+  "body": {"type": "string"},
+  "draft": {"type": "boolean"},
+  "prerelease": {"type": "boolean"}
+ }
+}
