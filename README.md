@@ -56,7 +56,7 @@ tests are green on it. No dependencies, Node 22 or newer.
 
 ## Commands
 
-`status`, `plan`, `publish`, `verify`, `prepare`, `check`, `report`, `sync`, `detect`, `record`, `manual`, `hide`,
+`status`, `checks`, `plan`, `publish`, `verify`, `prepare`, `check`, `report`, `sync`, `detect`, `record`, `manual`, `hide`,
 `init`. `npx github:H7KZ/Shipstone --help` describes them.
 
 ## What it does not do

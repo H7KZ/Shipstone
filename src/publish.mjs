@@ -10,6 +10,7 @@ import { WORK_DIR } from './brand.mjs'
 import { STORES, fileOf, gameVersionsOf, loadArtifacts, workFile } from './context.mjs'
 import { requireChecks } from './gate.mjs'
 import * as github from './github.mjs'
+import { runReleaseChecks } from './releasechecks.mjs'
 import { checkJar } from './jar.mjs'
 import { manualIssue } from './manual.mjs'
 import { labels, releaseType } from './platforms/common.mjs'
@@ -293,6 +294,11 @@ export async function publish(ctx, options = {}) {
         ctx.log(`WARNING: ${lost}; keep that folder`)
     }
     // Before the release and its tag exist: a red commit leaves nothing behind.
+    // In Actions the checks ran in their own job, which the gate demands; elsewhere they run here.
+    if (ctx.config.releaseChecks && !ctx.env.GITHUB_ACTIONS) {
+        const checked = runReleaseChecks(ctx)
+        if (!checked.ok) throw new Error(`nothing was published: ${checked.verdict}`)
+    }
     await requireChecks(ctx, options)
     await checkVersions(ctx, artifacts, options)
     const state = await openState(ctx, artifacts)

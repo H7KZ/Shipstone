@@ -5,7 +5,7 @@ branding:
   color: blue
 inputs:
   command:
-    description: 'status, plan, publish, verify, prepare, check, report, sync, detect, record or manual'
+    description: 'status, checks, plan, publish,verify, prepare, check, report, sync, detect, record or manual'
     required: true
   args:
     description: 'Further arguments, one per line, e.g. "--expect" then "SHA256SUMS"'

@@ -1,0 +1,114 @@
+// A release goes out only when every release check passed or only warned. A broken checker is not a pass.
+import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { test } from 'node:test'
+import { setup, stored } from './helpers.mjs'
+
+const none = { modrinth: 0, hangar: 0, curseforge: 0 }
+const SHA = 'a'.repeat(40)
+const CI = { GITHUB_ACTIONS: 'true', GITHUB_SHA: SHA, GITHUB_RUN_ID: '10' }
+
+// Stand-ins for checkers: one file that ends the way its arguments say, and prints what it was given.
+const FAKE = `const [code, out] = [process.argv.find((a) => a.startsWith('--exit=')), process.argv.includes('--report')]
+if (out) console.log(JSON.stringify({ findings: [] }))
+if (!out) console.log('::set-output name=x::y')
+console.error('tokens seen: ' + Object.keys(process.env).filter((k) => /TOKEN|_KEY|WEBHOOK/.test(k)).length)
+process.exit(Number(code?.slice(7) ?? 0))
+`
+const check = (exit, extra = {}) => ({ name: `ends ${exit}`, run: ['node', 'check.mjs', `--exit=${exit}`], ...extra })
+const truestone = (args, extra = {}) => ({ preset: 'truestone', tool: 'check.mjs', args, ...extra })
+const world = (t, releaseChecks, config = {}) => setup(t, { config: { releaseChecks, ...config }, files: { 'check.mjs': FAKE } })
+
+const good = {
+    'a clean check': [check(0)],
+    'a finding that only warns': [check(1, { onFail: 'warn' })],
+    'a clean preset': [truestone(['--report', '--exit=0'])],
+}
+for (const [name, checks] of Object.entries(good)) {
+    test(`${name} lets the release out`, async (t) => {
+        const w = await world(t, checks)
+        const dry = await w.cli(['checks'])
+        assert.equal(dry.code, 0, dry.text)
+        assert.equal(w.mock.requests.length, 0)
+        const real = await w.cli(['publish'])
+        assert.equal(real.code, 0, real.text)
+        assert.equal(stored(w.store).modrinth, 1)
+    })
+}
+
+const blocked = {
+    'a finding': [[check(1)], /FAILED/],
+    'exit 2': [[check(2)], /COULD NOT RUN/],
+    'exit 2 even when it only warns': [[check(2, { onFail: 'warn' })], /COULD NOT RUN/],
+    'a program that is not there': [[{ name: 'gone', run: ['no-such-program-here'] }], /COULD NOT RUN/],
+    'a preset whose tool is not there': [[truestone([], { tool: 'absent.mjs' })], /absent\.mjs does not exist/],
+    'a preset that crashes with exit 1 and no report': [[truestone(['--exit=1'], { onFail: 'warn' })], /without the checker's report/],
+    'a preset that ends well without a report': [[truestone(['--exit=0'])], /COULD NOT RUN/],
+    'one red among greens': [[check(0), check(1), check(0)], /blocked by ends 1 \(failed\)/],
+}
+for (const [name, [checks, says]] of Object.entries(blocked)) {
+    test(`nothing is released after ${name}`, async (t) => {
+        const w = await world(t, checks)
+        const dry = await w.cli(['checks'])
+        assert.equal(dry.code, 1, dry.text)
+        assert.match(dry.text, says)
+        await assert.rejects(w.cli(['publish']), /nothing was published/)
+        assert.deepEqual(stored(w.store), none)
+        assert.equal(w.store.github.releases.length, 0)
+    })
+}
+
+test('a check sees no token, its output is not an Actions command, and the summary says the verdict', async (t) => {
+    const w = await world(t, [check(0), check(1)])
+    const summary = join(w.root, 'summary.md')
+    const run = await w.cli(['checks'], { extraEnv: { ...CI, GITHUB_STEP_SUMMARY: summary, DISCORD_WEBHOOK: 'x' } })
+    assert.match(run.text, /tokens seen: 0/)
+    assert.doesNotMatch(run.text, /^::set-output/m)
+    assert.match(run.text, /^::error title=release check::ends 1/m)
+    assert.match(readFileSync(summary, 'utf8'), /\| ends 1 \| failed \|[\s\S]*Release blocked/)
+})
+
+test('in Actions, publishing demands the green "release checks" job and runs nothing itself', async (t) => {
+    const w = await world(t, [check(1)], { requiredChecks: [] })
+    const job = (conclusion) => ({ id: 10, status: 'in_progress', run_attempt: 1, jobs: [{ name: 'release checks', status: 'completed', conclusion }] })
+    for (const runs of [[], [job('failure')], [job('skipped')]]) {
+        w.store.github.runs = { [SHA]: runs }
+        await assert.rejects(w.cli(['publish', '--checks-wait', '0'], { extraEnv: CI }), /nothing released/)
+        assert.deepEqual(stored(w.store), none)
+    }
+    w.store.github.runs = { [SHA]: [job('success')] }
+    const run = await w.cli(['publish', '--checks-wait', '0'], { extraEnv: CI })
+    assert.equal(run.code, 0, run.text)
+    assert.doesNotMatch(run.text, /tokens seen/)
+})
+
+test('a check that takes too long could not run', async (t) => {
+    const w = await setup(t, {
+        config: { releaseChecks: [{ name: 'slow', run: ['node', 'slow.mjs'], minutes: 0.01, onFail: 'warn' }] },
+        files: { 'slow.mjs': 'setTimeout(() => {}, 20000)' },
+    })
+    const run = await w.cli(['checks'])
+    assert.equal(run.code, 1)
+    assert.match(run.text, /took too long/)
+})
+
+test('the jarstone preset warns on a finding and blocks without a built jar', async (t) => {
+    const missing = await setup(t, { config: { releaseChecks: [{ preset: 'jarstone', tool: 'check.mjs' }], artifacts: [{ id: 'plugin', path: 'target/none.jar', kind: 'plugin', loaders: ['paper'] }] }, files: { 'check.mjs': FAKE } })
+    const run = await missing.cli(['checks'])
+    assert.equal(run.code, 1)
+    assert.match(run.text, /is not built/)
+})
+
+for (const [name, releaseChecks] of Object.entries({
+    'an unknown preset': [{ preset: 'other', tool: 'x' }],
+    'a command line as one string': [{ name: 'a', run: 'node x.mjs' }],
+    'a misspelt key': [{ name: 'a', run: ['x'], onfail: 'warn' }],
+    'an unknown level': [{ name: 'a', run: ['x'], onFail: 'ignore' }],
+    'an empty list': [],
+})) {
+    test(`${name} is refused`, async (t) => {
+        const w = await world(t, releaseChecks)
+        await assert.rejects(w.cli(['checks']), /releaseChecks|release check/)
+    })
+}

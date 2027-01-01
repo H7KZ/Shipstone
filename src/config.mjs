@@ -5,7 +5,7 @@ import { CONFIG_FILE } from './brand.mjs'
 
 const KINDS = ['plugin', 'fabric', 'neoforge', 'forge']
 const KEYS = {
-    '': ['$schema', 'name', 'version', 'tag', 'changelog', 'artifacts', 'supportedVersions', 'java', 'dependencies', 'listing', 'platforms', 'sync', 'requiredChecks'],
+    '': ['$schema', 'name', 'version', 'tag', 'changelog', 'artifacts', 'supportedVersions', 'java', 'dependencies', 'listing', 'platforms', 'sync', 'requiredChecks', 'releaseChecks', 'releaseChecksJob'],
     version: ['file', 'pattern', 'files'],
     listing: ['name', 'summary', 'description', 'links', 'license', 'icon', 'gallery', 'overrides'],
     platforms: ['github', 'modrinth', 'hangar', 'curseforge', 'spigot'],
@@ -64,6 +64,16 @@ export function loadConfig(root, file = CONFIG_FILE) {
     const checks = config.requiredChecks
     need(checks === undefined || (Array.isArray(checks) && checks.every((c) => typeof c === 'string' && c && !c.includes('*'))),
         '"requiredChecks" is a list of exact job names, e.g. "e2e / e2e paper@26.3"; there are no wildcards')
+    const releaseChecks = config.releaseChecks
+    need(releaseChecks === undefined || (Array.isArray(releaseChecks) && releaseChecks.length), '"releaseChecks" is a list of checks')
+    for (const check of releaseChecks ?? []) {
+        for (const key of Object.keys(check ?? {})) need(['name', 'preset', 'tool', 'run', 'args', 'onFail', 'minutes'].includes(key), `unknown key "releaseChecks.${key}"`)
+        need(check?.preset ? ['truestone', 'jarstone'].includes(check.preset) : check?.name, 'every release check needs a "name", or a "preset": truestone or jarstone')
+        need(check.preset ? check.tool && !check.run : Array.isArray(check.run) && check.run.length && check.run.every((a) => typeof a === 'string'),
+            `release check ${check.name ?? check.preset}: a preset needs "tool" (the checker's file in the repository), any other check needs "run" as a list, e.g. ["node", "check.mjs"]`)
+        need([undefined, 'block', 'warn'].includes(check.onFail), `release check ${check.name ?? check.preset}: "onFail" is "block" or "warn"`)
+    }
+    need(config.releaseChecksJob === undefined || (typeof config.releaseChecksJob === 'string' && config.releaseChecksJob), '"releaseChecksJob" is a job name')
     const platforms = config.platforms ?? {}
     need(!platforms.modrinth || platforms.modrinth.project, 'platforms.modrinth needs "project"')
     need(!platforms.hangar || /^[A-Za-z0-9_-]+$/.test(platforms.hangar.project ?? ''), 'platforms.hangar needs "project"')

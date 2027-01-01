@@ -5,6 +5,7 @@
 // One limit: a job another run has not created yet cannot block. A required job still needs a real success.
 import { gh } from './github.mjs'
 import { list } from './platforms/common.mjs'
+import { DEFAULT_JOB } from './releasechecks.mjs'
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -57,8 +58,10 @@ export function judge(required, runs, currentRun) {
 
 export async function requireChecks(ctx, { checksWaitMs = 30 * 60_000, checksPollMs = 20_000 } = {}) {
     if (!ctx.env.GITHUB_ACTIONS) return
-    const required = ctx.config.requiredChecks
-    if (!required) throw new Error('set "requiredChecks" to the jobs that must be green before a release ([] releases untested)')
+    const named = ctx.config.requiredChecks
+    if (!named) throw new Error('set "requiredChecks" to the jobs that must be green before a release ([] releases untested)')
+    // The job that ran the release checks (no store tokens there) must be as green as any test.
+    const required = ctx.config.releaseChecks ? [...new Set([...named, ctx.config.releaseChecksJob ?? DEFAULT_JOB])] : named
     if (!required.length) return ctx.log('WARNING: "requiredChecks" is empty, releasing without demanding any test')
     const sha = ctx.env.GITHUB_SHA
     if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('GITHUB_SHA is not a commit')

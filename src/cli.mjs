@@ -9,6 +9,7 @@ import { pasteTexts } from './manual.mjs'
 import { modrinth } from './platforms/modrinth.mjs'
 import { openPullRequest, prepare, write } from './prepare.mjs'
 import { plan, publish, releasedFiles, status, storesFor } from './publish.mjs'
+import { runReleaseChecks } from './releasechecks.mjs'
 import { sync } from './sync.mjs'
 import { detect, record } from './watch.mjs'
 
@@ -16,6 +17,7 @@ export const HELP = `${NAME} ${VERSION} - one release for every Minecraft store
 
   status                      is there a release to make?
   plan                        the exact requests a release would send (writes nothing)
+  checks                      run "releaseChecks"; fails when one blocks or could not run (writes nothing)
   publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--fewer-versions allow] [--checks-wait MINUTES]
                               in Actions, only once "requiredChecks" are green on the commit
   verify [--wait MINUTES]     do all stores show this version with the right file?
@@ -113,6 +115,8 @@ export async function run(argv, { env = process.env, log = console.log, httpOpti
             output(env, { release: String(result.release), version: result.version })
             return 0
         }
+        case 'checks':
+            return runReleaseChecks(ctx).ok ? 0 : 1
         case 'plan': {
             const requests = await plan(ctx, publishOptions)
             ctx.log(JSON.stringify(requests, null, 2))
