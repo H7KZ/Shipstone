@@ -132,6 +132,22 @@ test('with no required tests it still warns when there are release checks', asyn
     assert.match(run.text, /without demanding any test/)
 })
 
+test('a report that contradicts the exit code could not run', async (t) => {
+    const w = await world(t, [truestone(['--report', '--exit=1'])])
+    const run = await w.cli(['checks'])
+    assert.match(run.text, /COULD NOT RUN +truestone/)
+})
+
+test('a named variable is dropped only for a secret, and that is said', async (t) => {
+    const w = await setup(t, {
+        config: { releaseChecks: [{ name: 'env', run: ['node', 'env.mjs'], env: ['RULES', 'SIGNINGKEY'] }] },
+        files: { 'env.mjs': 'console.log("rules:" + process.env.RULES, "key:" + process.env.SIGNINGKEY)' },
+    })
+    const run = await w.cli(['checks'], { extraEnv: { INPUT_COMMAND: 'checks', RULES: 'checks/strict.json', SIGNINGKEY: 'abcdefgh' } })
+    assert.match(run.text, /not passed, it is or holds a secret: SIGNINGKEY/)
+    assert.doesNotMatch(run.text, /abcdefgh/)
+})
+
 test('a check that takes too long could not run', async (t) => {
     const w = await setup(t, {
         config: { releaseChecks: [{ name: 'slow', run: ['node', 'slow.mjs'], minutes: 0.01, onFail: 'warn' }] },
@@ -157,8 +173,7 @@ for (const [name, releaseChecks] of Object.entries({
     'an empty list': [],
     'args as one string': [{ preset: 'truestone', tool: 'x', args: '--strict' }],
     'args on a check of your own': [{ name: 'a', run: ['x'], args: ['--strict'] }],
-    'no time limit': [{ name: 'a', run: ['x'], minutes: 0 }],
-})) {
+    'no time limit': [{ name: 'a', run: ['x'], minutes: 0 }],})) {
     test(`${name} is refused`, async (t) => {
         const w = await world(t, releaseChecks)
         await assert.rejects(w.cli(['checks']), /releaseChecks|release check/)

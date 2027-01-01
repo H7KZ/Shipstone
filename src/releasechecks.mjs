@@ -7,13 +7,16 @@ import { artifactPath, inside } from './config.mjs'
 
 // A checker gets only what it needs to run. Anything else it wants, its "env" has to name.
 const PASSED = /^(PATH|PATHEXT|HOME|USER|SHELL|LANG|LC_\w+|TZ|TERM|CI|TEMP|TMP|TMPDIR|SystemRoot|SystemDrive|ComSpec|USERPROFILE|APPDATA|LOCALAPPDATA|JAVA_HOME(_\w+)?|NODE_OPTIONS|GITHUB_(ACTIONS|WORKSPACE|REPOSITORY|SHA|REF|REF_NAME|EVENT_NAME|RUN_ID)|RUNNER_(OS|ARCH|TEMP|TOOL_CACHE))$/i
-// Never passed, named or not.
-const SECRET = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|WEBHOOK|(^|_)(API_?)?KEY($|_)|^ACTIONS_|^INPUT_/i
+// Never passed, named or not. A CREDENTIAL's value is also kept out under any other name.
+const CREDENTIAL = /TOKEN|SECRET|PASSWORD|PASSWD|PASSPHRASE|CREDENTIAL|WEBHOOK|KEY($|_)|_PAT($|_)/i
+const SECRET = new RegExp(`${CREDENTIAL.source}|^ACTIONS_|^INPUT_`, 'i')
 export const DEFAULT_JOB = 'release checks'
 
-const json = (text) => {
+/** The findings of a checker's JSON report, or undefined when this is no such report. */
+const report = (text) => {
     try {
-        return JSON.parse(text)
+        const findings = JSON.parse(text)?.findings
+        return Array.isArray(findings) && findings.every((f) => f && typeof f === 'object') ? findings : undefined
     } catch {
         return undefined
     }
@@ -25,9 +28,13 @@ export const PRESETS = {
     truestone: {
         onFail: 'block',
         commands: (ctx, check) => [{ run: [process.execPath, tool(ctx, check), ctx.root, '--json', ...(check.args ?? [])] }],
-        answered: (stdout) => Array.isArray(json(stdout)?.findings),
+        // A report that contradicts the exit code is no answer: errors with 0, or nothing found with 1.
+        answered: (stdout, status) => {
+            const findings = report(stdout)
+            return Boolean(findings) && (status === 0 ? !findings.some((f) => f.level === 'error') : findings.length > 0)
+        },
         // Also what does not fail the run is shown: a warning nobody sees protects nothing.
-        describe: (stdout) => json(stdout).findings.map((f) => `${f.level} ${f.id} ${f.file}:${f.line} ${f.message}`),
+        describe: (stdout) => report(stdout).map((f) => `${f.level} ${f.id} ${f.file}:${f.line} ${f.message}`),
     },
     jarstone: {
         // Jarstone says itself that a release should not depend on it yet.
@@ -42,7 +49,7 @@ export const PRESETS = {
                 return { label: artifact.id, run: ['java', '-jar', java, jar, '--json', ...(check.args ?? [])] }
             })
         },
-        answered: (stdout) => json(stdout) !== undefined,
+        answered: (stdout) => report(stdout) !== undefined,
     },
 }
 
@@ -54,7 +61,7 @@ function tool(ctx, check) {
 
 function childEnv(env, named = []) {
     // A token copied into a variable with another name is still the token.
-    const secrets = Object.entries(env).filter(([name, value]) => SECRET.test(name) && value?.length >= 6).map(([, value]) => value)
+    const secrets = Object.entries(env).filter(([name, value]) => CREDENTIAL.test(name) && value?.length >= 6).map(([, value]) => value)
     return Object.fromEntries(Object.entries({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env })
         .filter(([name, value]) => value !== undefined && (PASSED.test(name) || named.includes(name)) && !SECRET.test(name)
             && !secrets.some((secret) => value.includes(secret))))
@@ -77,16 +84,20 @@ function runOne(ctx, check) {
     } catch (error) {
         return [{ name, state: 'could not run', detail: error.message, blocks: true }]
     }
+    const env = childEnv(ctx.env, check.env)
+    const dropped = (check.env ?? []).filter((n) => ctx.env[n] !== undefined && env[n] === undefined)
+    if (dropped.length) ctx.log(`${name}: not passed, it is or holds a secret: ${dropped.join(', ')}`)
     return commands.map(({ label, run: [program, ...args] }) => {
         const done = spawnSync(program, args, {
             // A preset's output is read as JSON, so the checker must not add Actions annotations to it.
-            cwd: ctx.root, env: { ...childEnv(ctx.env, check.env),...(preset ? { GITHUB_ACTIONS: '' } : {}) },encoding: 'utf8', maxBuffer: 16e6, timeout: (check.minutes ?? 10) * 60_000,
+            cwd: ctx.root, env: { ...env, ...(preset ? { GITHUB_ACTIONS: '' } : {}) }, encoding: 'utf8', maxBuffer: 16e6,
+            timeout: Math.ceil((check.minutes ?? 10) * 60_000),
         })
         const full = label ? `${name} (${label})` : name
         const output = tail(`${done.stdout ?? ''}\n${done.stderr ?? ''}`)
         // A program that never started its work ("cannot find module", a traceback) says so on stderr only. So a
         // finding needs a report on stdout: the preset's JSON, or at least one line.
-        const answered = preset ? preset.answered(done.stdout ?? '') : done.status === 0 || Boolean(done.stdout?.trim())
+        const answered = preset ? preset.answered(done.stdout ?? '', done.status) :done.status === 0 || Boolean(done.stdout?.trim())
         const listed = answered && preset?.describe ? preset.describe(done.stdout) : undefined
         if (!done.error && done.status === 0 && answered) {
             return { name: full, state: listed?.length ? 'warning' : 'passed', detail: listed?.length ? tail(listed.join('\n')) : '', blocks: false }

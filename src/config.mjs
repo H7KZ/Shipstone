@@ -80,6 +80,7 @@ export function loadConfig(root, file = CONFIG_FILE) {
         need([undefined, 'block', 'warn'].includes(check.onFail),`release check ${check.name ?? check.preset}: "onFail" is "block" or "warn"`)
     }
     need(config.releaseChecksJob === undefined || (typeof config.releaseChecksJob === 'string' && config.releaseChecksJob), '"releaseChecksJob" is a job name')
+    need(config.releaseChecksJob === undefined || releaseChecks, '"releaseChecksJob" does nothing without "releaseChecks"')
     const platforms = config.platforms ?? {}
     need(!platforms.modrinth || platforms.modrinth.project, 'platforms.modrinth needs "project"')
     need(!platforms.hangar || /^[A-Za-z0-9_-]+$/.test(platforms.hangar.project ?? ''), 'platforms.hangar needs "project"')

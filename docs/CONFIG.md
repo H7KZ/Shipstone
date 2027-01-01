@@ -49,7 +49,9 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
   checks every artifact of kind `plugin` and warns by default, because that checker calls itself early. `truestone`
   blocks by default.
 - A check of your own must print what it found to stdout: exit 1 with nothing there (a missing script, a
-  traceback) is "could not run". A check that prints first and crashes later still looks like a finding.
+  traceback) is "could not run". A check that prints first and crashes later still looks like a finding, and so
+  does a missing script behind a wrapper that prints a banner (`npm run`, Gradle): run the program directly, or
+  keep `onFail` at `block`.
 - Keep checkers under `build/`, or another folder they do not read, and run them from a full clone with tags.
 - `tool` is a file inside the repository: check the checker out or download it in the job. Neither checker is published yet.
 - In Actions, run `command: checks` in a job of its own without store tokens (see the template). `publish` then demands
