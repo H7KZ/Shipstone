@@ -18,13 +18,13 @@ console.error('tokens seen: ' + Object.keys(process.env).filter((k) => /TOKEN|_K
 process.exit(Number(code?.slice(7) ?? 0))
 `
 const check = (exit, extra = {}) => ({ name: `ends ${exit}`, run: ['node', 'check.mjs', `--exit=${exit}`], ...extra })
-const truestone = (args, extra = {}) => ({ preset: 'truestone', tool: 'check.mjs', args, ...extra })
+const configstone = (args, extra = {}) => ({ preset: 'configstone', tool: 'check.mjs', args, ...extra })
 const world = (t, releaseChecks, config = {}) => setup(t, { config: { releaseChecks, ...config }, files: { 'check.mjs': FAKE } })
 
 const good = {
     'a clean check': [check(0)],
     'a finding that only warns': [check(1, { onFail: 'warn' })],
-    'a clean preset': [truestone(['--report', '--exit=0'])],
+    'a clean preset': [configstone(['--report', '--exit=0'])],
 }
 for (const [name, checks] of Object.entries(good)) {
     test(`${name} lets the release out`, async (t) => {
@@ -43,9 +43,9 @@ const blocked = {
     'exit 2': [[check(2)], /COULD NOT RUN/],
     'exit 2 even when it only warns': [[check(2, { onFail: 'warn' })], /COULD NOT RUN/],
     'a program that is not there': [[{ name: 'gone', run: ['no-such-program-here'] }], /COULD NOT RUN/],
-    'a preset whose tool is not there': [[truestone([], { tool: 'absent.mjs' })], /absent\.mjs does not exist/],
-    'a preset that crashes with exit 1 and no report': [[truestone(['--exit=1'], { onFail: 'warn' })], /without the checker's report/],
-    'a preset that ends well without a report': [[truestone(['--exit=0'])], /COULD NOT RUN/],
+    'a preset whose tool is not there': [[configstone([], { tool: 'absent.mjs' })], /absent\.mjs does not exist/],
+    'a preset that crashes with exit 1 and no report': [[configstone(['--exit=1'], { onFail: 'warn' })], /without the checker's report/],
+    'a preset that ends well without a report': [[configstone(['--exit=0'])], /COULD NOT RUN/],
     'one red among greens': [[check(0), check(1), check(0)], /blocked by ends 1 \(failed\)/],
 }
 for (const [name, [checks, says]] of Object.entries(blocked)) {
@@ -102,10 +102,10 @@ test('no Actions command survives in checker output, wherever it stands', async 
 })
 
 test('a warning of a preset that passes is still shown', async (t) => {
-    const w = await world(t, [truestone(['--report', '--finding', '--exit=0'])])
+    const w = await world(t, [configstone(['--report', '--finding', '--exit=0'])])
     const run = await w.cli(['checks'])
     assert.equal(run.code, 0, run.text)
-    assert.match(run.text, /WARNING +truestone\nwarning x a\.yml:3 odd : :set-env/)
+    assert.match(run.text, /WARNING +configstone\nwarning x a\.yml:3 odd : :set-env/)
 })
 
 test('a missing script blocks even when the check only warns', async (t) => {
@@ -133,9 +133,9 @@ test('with no required tests it still warns when there are release checks', asyn
 })
 
 test('a report that contradicts the exit code could not run', async (t) => {
-    const w = await world(t, [truestone(['--report', '--exit=1'])])
+    const w = await world(t, [configstone(['--report', '--exit=1'])])
     const run = await w.cli(['checks'])
-    assert.match(run.text, /COULD NOT RUN +truestone/)
+    assert.match(run.text, /COULD NOT RUN +configstone/)
 })
 
 test('a named variable is dropped only for a secret, and that is said', async (t) => {
@@ -171,7 +171,7 @@ for (const [name, releaseChecks] of Object.entries({
     'a misspelt key': [{ name: 'a', run: ['x'], onfail: 'warn' }],
     'an unknown level': [{ name: 'a', run: ['x'], onFail: 'ignore' }],
     'an empty list': [],
-    'args as one string': [{ preset: 'truestone', tool: 'x', args: '--strict' }],
+    'args as one string': [{ preset: 'configstone', tool: 'x', args: '--strict' }],
     'args on a check of your own': [{ name: 'a', run: ['x'], args: ['--strict'] }],
     'no time limit': [{ name: 'a', run: ['x'], minutes: 0 }],})) {
     test(`${name} is refused`, async (t) => {

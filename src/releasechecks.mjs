@@ -25,7 +25,7 @@ const report = (text) => {
 // A preset knows its checker's command line and that a real answer is JSON. A crash that happens to end with 1
 // ("cannot find module", "unable to access jarfile") is therefore not taken for a finding.
 export const PRESETS = {
-    truestone: {
+    configstone: {
         onFail: 'block',
         commands: (ctx, check) => [{ run: [process.execPath, tool(ctx, check), ctx.root, '--json', ...(check.args ?? [])] }],
         // A report that contradicts the exit code is no answer: errors with 0, or nothing found with 1.

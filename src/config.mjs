@@ -69,7 +69,7 @@ export function loadConfig(root, file = CONFIG_FILE) {
     for (const check of releaseChecks ?? []) {
         for (const key of Object.keys(check ?? {})) need(['name', 'preset', 'tool', 'run', 'args', 'onFail', 'minutes', 'env'].includes(key), `unknown key "releaseChecks.${key}"`)
         need(check.env === undefined || (Array.isArray(check.env) && check.env.every((n) => typeof n === 'string')), '"releaseChecks.env" is a list of variable names')
-        need(check?.preset ? ['truestone', 'jarstone'].includes(check.preset) : check?.name, 'every release check needs a "name", or a "preset": truestone or jarstone')
+        need(check?.preset ? ['configstone', 'jarstone'].includes(check.preset) : check?.name, 'every release check needs a "name", or a "preset": configstone or jarstone')
         need(check.preset ? check.tool && !check.run : Array.isArray(check.run) && check.run.length && check.run.every((a) => typeof a === 'string'),
             `release check ${check.name ?? check.preset}: a preset needs "tool" (the checker's file in the repository), any other check needs "run" as a list, e.g. ["node", "check.mjs"]`)
         // A string would be spread into single letters, and a checker that ignores them passes.

@@ -121,7 +121,7 @@ jobs:
   #         distribution: temurin
   #         java-version: '21'
   #     # Put your checkers here, at the paths "tool" and "run" name, under build/ so that no checker reads another's
-  #     # own files, e.g. Truestone in build/truestone followed by "npm ci" there.
+  #     # own files, e.g. Configstone in build/configstone followed by "npm ci" there.
   #     # Also add release-checks to "needs" of the publish job.
   #     - uses: H7KZ/Shipstone@SHIPSTONE_SHA
   #       with:

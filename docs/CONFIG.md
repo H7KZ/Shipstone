@@ -33,7 +33,7 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 
 ```json
 "releaseChecks": [
-  { "preset": "truestone", "tool": "build/truestone/bin/truestone.mjs", "args": ["--strict"] },
+  { "preset": "configstone", "tool": "build/configstone/bin/configstone.mjs", "args": ["--strict"] },
   { "preset": "jarstone", "tool": "build/jarstone.jar" },
   { "name": "licences", "run": ["node", "scripts/licences.mjs"], "onFail": "warn", "minutes": 5 }
 ]
@@ -46,7 +46,7 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 | anything else, a timeout, a missing program or file | could not run: always blocks |
 
 - Presets also demand the checker's JSON report, so a crash that ends with 1 counts as "could not run". `jarstone`
-  checks every artifact of kind `plugin` and warns by default, because that checker calls itself early. `truestone`
+  checks every artifact of kind `plugin` and warns by default, because that checker calls itself early. `configstone`
   blocks by default.
 - A check of your own must print what it found to stdout: exit 1 with nothing there (a missing script, a
   traceback) is "could not run". A check that prints first and crashes later still looks like a finding, and so
