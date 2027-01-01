@@ -66,9 +66,13 @@ test('a pattern is not a job name', async (t) => {
 
 test('a job that finishes while publishing waits counts', async (t) => {
     const w = await world(t, [thisRun(job('build', null, 'queued'))], ['build'])
-    setTimeout(() => (w.store.github.runs[SHA] = [thisRun(build)]), 300)
-    const result = await w.cli(['publish'], { extraEnv: CI })
+    // The job is done from the second look on: no clock decides which look sees it.
+    const looks = () => w.mock.requests.filter((r) => r.path.endsWith('/actions/runs')).length
+    const queued = job('build', null, 'queued')
+    Object.defineProperty(w.store.github.runs, SHA, { enumerable: true, get: () => [thisRun(looks() < 2 ? queued : build)] })
+    const result = await w.cli(['publish'], { extraEnv: CI, checksPollMs: 1 })
     assert.equal(result.code, 0, result.text)
+    assert.equal(looks(), 2)
 })
 
 test('a long wait looks less often, but at least every two minutes', () => {

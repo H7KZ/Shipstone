@@ -70,10 +70,12 @@ test('each token goes only to its own store and never into the log', async (t) =
 // The heart of it: whatever goes wrong around an upload, a store never ends up with two.
 for (const platform of ['modrinth', 'hangar', 'curseforge']) {
     for (const kind of ['lost', '500-after', 'garbage', 'empty', 'hang']) {
-        test(`${platform}: the upload arrives but the answer is ${kind}`, async (t) => {
+        // Only `hang` is about the time limit: its own short one, and a test limit so that a product without one goes red.
+        test(`${platform}: the upload arrives but the answer is ${kind}`, { timeout: 120_000 }, async (t) => {
             const { cli, store, mock } = await setup(t)
             mock.fault(UPLOAD[platform], kind)
-            await cli(['publish'])
+            await cli(['publish'], kind === 'hang' ? { timeoutMs: 5000 } : {})
+            assert.equal(mock.uploads(platform).length, 1)
             const again = await cli(['publish'])
             assert.equal(again.code, 0, again.text)
             assert.equal(mock.uploads(platform).length, 1)
