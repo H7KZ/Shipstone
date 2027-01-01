@@ -83,6 +83,23 @@ test('in Actions, publishing demands the green "release checks" job and runs not
     assert.doesNotMatch(run.text, /tokens seen/)
 })
 
+test('a check gets only basic variables and the ones it names, never a secret one', async (t) => {
+    const script = 'console.log(["PLAIN_VALUE", "NAMED", "MY_TOKEN", "HOME_PAGE"].filter((n) => process.env[n]).join(",")); process.exit(1)'
+    const w = await setup(t, {
+        config: { releaseChecks: [{ name: 'env', run: ['node', 'env.mjs'], env: ['NAMED', 'MY_TOKEN'] }] },
+        files: { 'env.mjs': script },
+    })
+    const run = await w.cli(['checks'], { extraEnv: { PLAIN_VALUE: 'a', NAMED: 'b', MY_TOKEN: 'c', HOME_PAGE: 'd' } })
+    assert.match(run.text, /^NAMED$/m)
+})
+
+test('no Actions command survives in checker output, wherever it stands', async (t) => {
+    const script = 'process.stdout.write("a ##[error]b\\rc ::set-env name=x::y\\u0085::warning::z\\n"); process.exit(1)'
+    const w = await setup(t, { config: { releaseChecks: [{ name: 'shout', run: ['node', 'shout.mjs'] }] }, files: { 'shout.mjs': script } })
+    const run = await w.cli(['checks'])
+    assert.doesNotMatch(run.text, /##\[|::/)
+})
+
 test('a check that takes too long could not run', async (t) => {
     const w = await setup(t, {
         config: { releaseChecks: [{ name: 'slow', run: ['node', 'slow.mjs'], minutes: 0.01, onFail: 'warn' }] },

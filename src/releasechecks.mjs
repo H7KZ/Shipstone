@@ -5,7 +5,10 @@ import { spawnSync } from 'node:child_process'
 import { appendFileSync, existsSync } from 'node:fs'
 import { artifactPath, inside } from './config.mjs'
 
-const SECRET = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|WEBHOOK|(^|_)(API_?)?KEY($|_)|^ACTIONS_|^INPUT_|^GITHUB_(ENV|PATH|OUTPUT|STATE|STEP_SUMMARY)$/i
+// A checker gets only what it needs to run. Anything else it wants, its "env" has to name.
+const PASSED = /^(PATH|PATHEXT|HOME|USER|SHELL|LANG|LC_\w+|TZ|TERM|CI|TEMP|TMP|TMPDIR|SystemRoot|SystemDrive|ComSpec|USERPROFILE|APPDATA|LOCALAPPDATA|JAVA_HOME(_\w+)?|NODE_OPTIONS|GITHUB_(ACTIONS|WORKSPACE|REPOSITORY|SHA|REF|REF_NAME|EVENT_NAME|RUN_ID)|RUNNER_(OS|ARCH|TEMP|TOOL_CACHE))$/i
+// Never passed, named or not.
+const SECRET = /TOKEN|SECRET|PASSWORD|PASSWD|CREDENTIAL|WEBHOOK|(^|_)(API_?)?KEY($|_)|^ACTIONS_|^INPUT_/i
 export const DEFAULT_JOB = 'release checks'
 
 const json = (text) => {
@@ -47,11 +50,15 @@ function tool(ctx, check) {
     return path
 }
 
-const childEnv = (env) => Object.fromEntries(Object.entries({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env })
-    .filter(([name, value]) => value !== undefined && !SECRET.test(name)))
+const childEnv = (env, named = []) => Object.fromEntries(Object.entries({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env })
+    .filter(([name, value]) => value !== undefined && (PASSED.test(name) || named.includes(name)) && !SECRET.test(name)))
 
-/** The end of the output: enough to see why, short enough for a log. */
-const tail = (text) => text.trim().split(/\r?\n/).slice(-40).join('\n')
+/**
+ * The end of the output: enough to see why, short enough for a log. It is somebody else's text, so nothing in it
+ * may reach Actions as a command, wherever in a line it stands.
+ */
+const tail = (text) => text.trim().split(/\r\n|[\r\n\u0085\u2028\u2029]/).slice(-40)
+    .map((line) => line.replace(/[\x00-\x08\x0b-\x1f\x7f-\x9f]/g, '').replace(/::/g, ': :').replace(/##\[/g, '## [')).join('\n')
 
 function runOne(ctx, check) {
     const name = check.name ?? check.preset
@@ -66,7 +73,7 @@ function runOne(ctx, check) {
     return commands.map(({ label, run: [program, ...args] }) => {
         const done = spawnSync(program, args, {
             // A preset's output is read as JSON, so the checker must not add Actions annotations to it.
-            cwd: ctx.root, env: { ...childEnv(ctx.env), ...(preset ? { GITHUB_ACTIONS: '' } : {}) },encoding: 'utf8', maxBuffer: 16e6, timeout: (check.minutes ?? 10) * 60_000,
+            cwd: ctx.root, env: { ...childEnv(ctx.env, check.env),...(preset ? { GITHUB_ACTIONS: '' } : {}) },encoding: 'utf8', maxBuffer: 16e6, timeout: (check.minutes ?? 10) * 60_000,
         })
         const full = label ? `${name} (${label})` : name
         const output = tail(`${done.stdout ?? ''}\n${done.stderr ?? ''}`)
@@ -94,8 +101,7 @@ export function runReleaseChecks(ctx) {
     for (const r of results) {
         ctx.log(`${r.state.toUpperCase().padEnd(13)} ${r.name}`)
         if (r.detail) {
-            // Checker output may contain "::" lines; Actions must not read them as commands.
-            ctx.log(r.detail.replace(/^\s*(::|##\[)/gm, '  > $1'))
+            ctx.log(r.detail)
             if (actions) ctx.log(`::${r.blocks ? 'error' : 'warning'} title=release check::${r.name}: ${r.state}: ${oneLine(r.detail).replace(/%/g, '%25')}`)
         }
     }

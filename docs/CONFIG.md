@@ -52,5 +52,6 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 - `tool` is a file inside the repository: check the checker out or download it in the job. Neither checker is published yet.
 - In Actions, run `command: checks` in a job of its own without store tokens (see the template). `publish` then demands
   that job, green, on the released commit, like any `requiredChecks` entry. Outside Actions `publish` runs the checks itself.
-- Checks do not get variables whose name looks like a token, key, secret, password or webhook.
+- A check gets only the basic variables (path, home, temp, Java, the commit). `"env": ["NAME"]` passes one more;
+  a name that looks like a token, key, secret, password or webhook is never passed.
 - A GitHub Action used as a check needs no entry here: put its job name in `requiredChecks`.
