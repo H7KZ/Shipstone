@@ -72,7 +72,12 @@ export function loadConfig(root, file = CONFIG_FILE) {
         need(check?.preset ? ['truestone', 'jarstone'].includes(check.preset) : check?.name, 'every release check needs a "name", or a "preset": truestone or jarstone')
         need(check.preset ? check.tool && !check.run : Array.isArray(check.run) && check.run.length && check.run.every((a) => typeof a === 'string'),
             `release check ${check.name ?? check.preset}: a preset needs "tool" (the checker's file in the repository), any other check needs "run" as a list, e.g. ["node", "check.mjs"]`)
-        need([undefined, 'block', 'warn'].includes(check.onFail), `release check ${check.name ?? check.preset}: "onFail" is "block" or "warn"`)
+        // A string would be spread into single letters, and a checker that ignores them passes.
+        need(check.args === undefined || (check.preset && Array.isArray(check.args) && check.args.every((a) => typeof a === 'string')),
+            `release check ${check.name ?? check.preset}: "args" is a list of texts for a preset; any other check puts them in "run"`)
+        need(check.preset || check.tool === undefined, `release check ${check.name}: "tool" is only for a preset`)
+        need(check.minutes === undefined || (typeof check.minutes === 'number' && check.minutes > 0), `release check ${check.name ?? check.preset}: "minutes" is a positive number`)
+        need([undefined, 'block', 'warn'].includes(check.onFail),`release check ${check.name ?? check.preset}: "onFail" is "block" or "warn"`)
     }
     need(config.releaseChecksJob === undefined || (typeof config.releaseChecksJob === 'string' && config.releaseChecksJob), '"releaseChecksJob" is a job name')
     const platforms = config.platforms ?? {}

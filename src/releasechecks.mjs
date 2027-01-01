@@ -26,6 +26,8 @@ export const PRESETS = {
         onFail: 'block',
         commands: (ctx, check) => [{ run: [process.execPath, tool(ctx, check), ctx.root, '--json', ...(check.args ?? [])] }],
         answered: (stdout) => Array.isArray(json(stdout)?.findings),
+        // Also what does not fail the run is shown: a warning nobody sees protects nothing.
+        describe: (stdout) => json(stdout).findings.map((f) => `${f.level} ${f.id} ${f.file}:${f.line} ${f.message}`),
     },
     jarstone: {
         // Jarstone says itself that a release should not depend on it yet.
@@ -50,8 +52,13 @@ function tool(ctx, check) {
     return path
 }
 
-const childEnv = (env, named = []) => Object.fromEntries(Object.entries({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env })
-    .filter(([name, value]) => value !== undefined && (PASSED.test(name) || named.includes(name)) && !SECRET.test(name)))
+function childEnv(env, named = []) {
+    // A token copied into a variable with another name is still the token.
+    const secrets = Object.entries(env).filter(([name, value]) => SECRET.test(name) && value?.length >= 6).map(([, value]) => value)
+    return Object.fromEntries(Object.entries({ PATH: process.env.PATH, SystemRoot: process.env.SystemRoot, ...env })
+        .filter(([name, value]) => value !== undefined && (PASSED.test(name) || named.includes(name)) && !SECRET.test(name)
+            && !secrets.some((secret) => value.includes(secret))))
+}
 
 /**
  * The end of the output: enough to see why, short enough for a log. It is somebody else's text, so nothing in it
@@ -77,9 +84,15 @@ function runOne(ctx, check) {
         })
         const full = label ? `${name} (${label})` : name
         const output = tail(`${done.stdout ?? ''}\n${done.stderr ?? ''}`)
-        const answered = !preset || preset.answered(done.stdout ?? '')
-        if (!done.error && done.status === 0 && answered) return { name: full, state: 'passed', detail: '', blocks: false }
+        // A program that never started its work ("cannot find module", a traceback) says so on stderr only. So a
+        // finding needs a report on stdout: the preset's JSON, or at least one line.
+        const answered = preset ? preset.answered(done.stdout ?? '') : done.status === 0 || Boolean(done.stdout?.trim())
+        const listed = answered && preset?.describe ? preset.describe(done.stdout) : undefined
+        if (!done.error && done.status === 0 && answered) {
+            return { name: full, state: listed?.length ? 'warning' : 'passed', detail: listed?.length ? tail(listed.join('\n')) : '', blocks: false }
+        }
         if (!done.error && done.status === 1 && answered) {
+            if (listed) return { name: full, state: onFail === 'warn' ? 'warning' : 'failed', detail: tail(listed.join('\n')), blocks: onFail !== 'warn' }
             return { name: full, state: onFail === 'warn' ? 'warning' : 'failed', detail: output, blocks: onFail !== 'warn' }
         }
         const why = done.error?.code === 'ETIMEDOUT' ? 'took too long'

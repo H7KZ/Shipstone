@@ -11,7 +11,8 @@ const CI = { GITHUB_ACTIONS: 'true', GITHUB_SHA: SHA, GITHUB_RUN_ID: '10' }
 
 // Stand-ins for checkers: one file that ends the way its arguments say, and prints what it was given.
 const FAKE = `const [code, out] = [process.argv.find((a) => a.startsWith('--exit=')), process.argv.includes('--report')]
-if (out) console.log(JSON.stringify({ findings: [] }))
+const finding = process.argv.includes('--finding') ? [{ level: 'warning', id: 'x', file: 'a.yml', line: 3, message: 'odd ::set-env' }] : []
+if (out) console.log(JSON.stringify({ findings: finding }))
 if (!out) console.log('::set-output name=x::y')
 console.error('tokens seen: ' + Object.keys(process.env).filter((k) => /TOKEN|_KEY|WEBHOOK/.test(k)).length)
 process.exit(Number(code?.slice(7) ?? 0))
@@ -100,6 +101,37 @@ test('no Actions command survives in checker output, wherever it stands', async 
     assert.doesNotMatch(run.text, /##\[|::/)
 })
 
+test('a warning of a preset that passes is still shown', async (t) => {
+    const w = await world(t, [truestone(['--report', '--finding', '--exit=0'])])
+    const run = await w.cli(['checks'])
+    assert.equal(run.code, 0, run.text)
+    assert.match(run.text, /WARNING +truestone\nwarning x a\.yml:3 odd : :set-env/)
+})
+
+test('a missing script blocks even when the check only warns', async (t) => {
+    const w = await world(t, [{ name: 'gone', run: ['node', 'scripts/gone.mjs'], onFail: 'warn' }])
+    const run = await w.cli(['checks'])
+    assert.equal(run.code, 1)
+    assert.match(run.text, /COULD NOT RUN +gone/)
+})
+
+test('a token copied under another name does not reach a check', async (t) => {
+    const w = await setup(t, {
+        config: { releaseChecks: [{ name: 'env', run: ['node', 'env.mjs'], env: ['COPY'] }] },
+        files: { 'env.mjs': 'console.log("copy:" + Boolean(process.env.COPY))' },
+    })
+    const run = await w.cli(['checks'], { extraEnv: { COPY: 'Bearer mr-secret-token' } })
+    assert.equal(run.code, 0, run.text)
+    assert.doesNotMatch(run.text, /copy:true/)
+})
+
+test('with no required tests it still warns when there are release checks', async (t) => {
+    const w = await world(t, [check(0)], { requiredChecks: [] })
+    w.store.github.runs = { [SHA]: [{ id: 10, status: 'in_progress', run_attempt: 1, jobs: [{ name: 'release checks', status: 'completed', conclusion: 'success' }] }] }
+    const run = await w.cli(['publish'], { extraEnv: CI })
+    assert.match(run.text, /without demanding any test/)
+})
+
 test('a check that takes too long could not run', async (t) => {
     const w = await setup(t, {
         config: { releaseChecks: [{ name: 'slow', run: ['node', 'slow.mjs'], minutes: 0.01, onFail: 'warn' }] },
@@ -123,6 +155,9 @@ for (const [name, releaseChecks] of Object.entries({
     'a misspelt key': [{ name: 'a', run: ['x'], onfail: 'warn' }],
     'an unknown level': [{ name: 'a', run: ['x'], onFail: 'ignore' }],
     'an empty list': [],
+    'args as one string': [{ preset: 'truestone', tool: 'x', args: '--strict' }],
+    'args on a check of your own': [{ name: 'a', run: ['x'], args: ['--strict'] }],
+    'no time limit': [{ name: 'a', run: ['x'], minutes: 0 }],
 })) {
     test(`${name} is refused`, async (t) => {
         const w = await world(t, releaseChecks)

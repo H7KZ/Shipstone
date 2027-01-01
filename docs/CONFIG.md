@@ -33,8 +33,8 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 
 ```json
 "releaseChecks": [
-  { "preset": "truestone", "tool": "tools/truestone/bin/truestone.mjs", "args": ["--strict"] },
-  { "preset": "jarstone", "tool": "tools/jarstone.jar" },
+  { "preset": "truestone", "tool": "build/truestone/bin/truestone.mjs", "args": ["--strict"] },
+  { "preset": "jarstone", "tool": "build/jarstone.jar" },
   { "name": "licences", "run": ["node", "scripts/licences.mjs"], "onFail": "warn", "minutes": 5 }
 ]
 ```
@@ -48,7 +48,9 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 - Presets also demand the checker's JSON report, so a crash that ends with 1 counts as "could not run". `jarstone`
   checks every artifact of kind `plugin` and warns by default, because that checker calls itself early. `truestone`
   blocks by default.
-- A check of your own that crashes with exit 1 looks like a finding, so with `warn` it does not stop the release.
+- A check of your own must print what it found to stdout: exit 1 with nothing there (a missing script, a
+  traceback) is "could not run". A check that prints first and crashes later still looks like a finding.
+- Keep checkers under `build/`, or another folder they do not read, and run them from a full clone with tags.
 - `tool` is a file inside the repository: check the checker out or download it in the job. Neither checker is published yet.
 - In Actions, run `command: checks` in a job of its own without store tokens (see the template). `publish` then demands
   that job, green, on the released commit, like any `requiredChecks` entry. Outside Actions `publish` runs the checks itself.

@@ -62,7 +62,8 @@ export async function requireChecks(ctx, { checksWaitMs = 30 * 60_000, checksPol
     if (!named) throw new Error('set "requiredChecks" to the jobs that must be green before a release ([] releases untested)')
     // The job that ran the release checks (no store tokens there) must be as green as any test.
     const required = ctx.config.releaseChecks ? [...new Set([...named, ctx.config.releaseChecksJob ?? DEFAULT_JOB])] : named
-    if (!required.length) return ctx.log('WARNING: "requiredChecks" is empty, releasing without demanding any test')
+    if (!named.length) ctx.log('WARNING: "requiredChecks" is empty, releasing without demanding any test')
+    if (!required.length) return
     const sha = ctx.env.GITHUB_SHA
     if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('GITHUB_SHA is not a commit')
     const until = Date.now() + checksWaitMs
