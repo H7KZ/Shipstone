@@ -37,7 +37,7 @@ export async function ensureRelease(ctx, tag, name, body) {
         return await gh(ctx).call('POST', '/releases', {
             json: {
                 tag_name: tag, name, body, draft: true,
-                ...(ctx.env.GITHUB_SHA ? { target_commitish: ctx.env.GITHUB_SHA } : {}),
+                target_commitish: ctx.commit,
             },
         })
     } catch (error) {

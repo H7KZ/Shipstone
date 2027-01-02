@@ -54,7 +54,11 @@ export const CONFIG = {
         curseforge: { projectId: 1000001, type: 'bukkit' },
         spigot: { resourceId: 100001 },
     },
+    requiredChecks: [],
 }
+
+/** A release runs in Actions, on this commit, unless a test says otherwise. */
+export const ACTIONS = { GITHUB_ACTIONS: 'true', GITHUB_SHA: 'a'.repeat(40) }
 
 export const TOKENS = {
     GITHUB_TOKEN: 'gh-secret-token', MODRINTH_TOKEN: 'mr-secret-token',
@@ -66,7 +70,11 @@ export function write(root, path, content) {
     writeFileSync(join(root, path), content)
 }
 
-export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = {}) {
+/**
+ * `local`: a person's computer instead of Actions, with everything but the build output committed.
+ * `actions: false` is the same without the repository, for commands that do not ask git.
+ */
+export async function setup(t, { config = {}, files = {}, version = '1.2.0', local = false, actions = !local } = {}) {
     const root = mkdtempSync(join(tmpdir(), 'shipstone-'))
     const mock = await startMock()
     t.after(() => {
@@ -86,7 +94,17 @@ export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = 
     for (const [path, content] of Object.entries(all)) write(root, path, content)
     mock.store.github.files['supported-versions.json'] = all['supported-versions.json']
 
-    const env = { ...TOKENS, SHIPSTONE_MOCK: mock.url, GITHUB_REF_NAME: 'main' }
+    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args], { cwd: root, encoding: 'utf8' })
+    if (local) {
+        write(root, '.gitignore', 'target/\nbuild/\n')
+        git('init', '-q', '-b', 'main')
+        git('add', '-A')
+        git('commit', '-qm', 'feat: first')
+        // Built after the commit, as a person would.
+        for (const [path, content] of Object.entries(all)) if (/^(target|build)\//.test(path)) write(root, path, content)
+    }
+
+    const env = { ...TOKENS, SHIPSTONE_MOCK: mock.url, GITHUB_REF_NAME: 'main', ...(actions ? ACTIONS : {}) }
     const output = []
     const cli = async (argv, { extraEnv = {}, settleMs = 0, timeoutMs = 15_000, checksPollMs } = {}) => {
         output.length = 0
@@ -98,7 +116,6 @@ export async function setup(t, { config = {}, files = {}, version = '1.2.0' } = 
         })
         return { code, text: output.join('\n') }
     }
-    const git = (...args) => execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.org', ...args], { cwd: root, encoding: 'utf8' })
     return { root, mock, store: mock.store, env, cli, git }
 }
 

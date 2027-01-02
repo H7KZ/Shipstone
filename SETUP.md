@@ -43,5 +43,6 @@ Remove store tokens that were saved as plain **repository** secrets once the env
 ## 4. First release
 
 1. Actions → Release → Run workflow is not needed: merge the release pull request.
-2. Read the publish job's log: one line per store.
+2. Read the publish job's log: one line per store. For mods on CurseForge, add `--unchecked` and `allow` to the `verify`
+   step (see the comment in the template): nobody can ask CurseForge about them.
 3. CurseForge files appear after moderation. SpigotMC: follow the issue the run opened.

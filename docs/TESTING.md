@@ -1,6 +1,6 @@
 # How it is tested
 
-`npm test` (`node --test "test/*.test.mjs"`; this is the count that counts, a plain `node --test` also lists the helper files): 144 tests, no network, no token. They run the real command line against a local mock of
+`npm test` (`node --test "test/*.test.mjs"`; this is the count that counts, a plain `node --test` also lists the helper files): 236 tests, no network, no token. They run the real command line against a local mock of
 every store (`test/mock.mjs`) and check the whole requests against schemas taken from the official Modrinth and Hangar
 specifications (`test/specs/extract.py`); unknown fields fail. The CurseForge and GitHub schemas are written by hand from
 their documentation.
@@ -13,7 +13,8 @@ Its read side has been run against the live stores (`check`, `plan`), which foun
 
 ## Planted bugs
 
-`node scripts/mutations.mjs` breaks the code one way at a time and requires red tests. Last run: 55 of 55.
+`node scripts/mutations.mjs` breaks the code one way at a time and requires red tests. Last full run: 55 of 55, before the
+release safety changes; those added 15 more, which turned red against the tests they concern and are not in the table.
 
 | Planted bug | Tests that turned red |
 |---|---|

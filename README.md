@@ -47,12 +47,21 @@ tests are green on it. No dependencies, Node 22 or newer.
 2. Merging it builds and tests (jobs without store tokens). Publishing starts only if every check in
    `requiredChecks` is green on that exact commit, and sends only the file whose checksum the build job wrote.
    Because the tests run after the merge, the release pull request needs no extra token and no click on its checks.
-3. If anything stops half way, run it again. Each store is asked first; an upload whose answer was lost is never sent
+3. Before the GitHub release exists, every store is asked whether it would take the files: an unknown Minecraft version,
+   a wrong token or a version that is already there stops the whole release and says what to change. A store that is
+   only down does not hold the others back.
+4. If anything stops half way, run it again. Each store is asked first; an upload whose answer was lost is never sent
    again blindly. CurseForge hides files under review, so there you are asked to look, then run with
    `retry: curseforge:<artifact id>`. A retry counts once per workflow run.
    No release is ever deleted: a draft from an earlier commit that reached no store moves to the new one.
 
 **One click instead of none:** add a required reviewer to the GitHub environment `release`.
+
+**From your own computer:** `publish` tags the commit you have checked out. So everything must be committed and pushed, the
+jar built after that, and the `requiredChecks` green on that commit. `--untested allow` leaves the checks out.
+
+**`verify`** is green only for what a store confirmed. CurseForge cannot be asked about mods: that line says
+"not checked" and the command fails unless you pass `--unchecked allow`. Files waiting for moderation are fine.
 
 ## Commands
 
@@ -73,6 +82,6 @@ npm test
 node scripts/mutations.mjs
 ```
 
-[How it is tested](docs/TESTING.md). [Security](SECURITY.md). MIT.
+[Changelog](CHANGELOG.md). [How it is tested](docs/TESTING.md). [Security](SECURITY.md). MIT.
 
 Not affiliated with or endorsed by Mojang, Microsoft, Modrinth, PaperMC/Hangar, CurseForge or SpigotMC.

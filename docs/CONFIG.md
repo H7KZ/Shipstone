@@ -1,16 +1,17 @@
 # shipstone.json
 
-Unknown top-level and platform keys are errors. Paths stay inside the repository.
+Unknown top-level and platform keys are errors, and so is a store under `platforms` that takes none of the artifacts. Paths stay inside the repository.
 
 | Key | Meaning |
 |---|---|
 | `name` | Display name. A release is called `<name> v<version>`. |
 | `version.file`, `version.pattern` | Where the version is read. The pattern is a regular expression with one group. |
+| Released versions | `1.2.3`, or with `-alpha`, `-beta`, `-rc` or `-pre` and a number (`-beta.2`). Any other suffix, such as `-SNAPSHOT`, is refused. |
 | `version.files` | More `{file, pattern}` to bump. Every match of a pattern must equal the current version. |
 | `tag` | Git tag shape, default `v{version}`. |
 | `changelog` | Default `CHANGELOG.md`. |
 | `artifacts[]` | `id`, `path` (`{version}` allowed), `kind` (`plugin`, `fabric`, `neoforge`, `forge`), `loaders`; `environment` (`Server`, `Client`; mods on CurseForge), `gameVersions` (overrides the shared list). Empty for a project that only prepares releases. |
-| `requiredChecks` | Exact names of the jobs that must be green on the released commit, e.g. `["test", "e2e / e2e paper@26.3"]` (a called workflow's job is `caller / job`; no wildcards, list every matrix cell). Every job of that name in every run on the commit counts: one red or unfinished blocks until that run is re-run. Limit: a job another run has not created yet cannot block; a required job still needs a real success. Required in Actions (with `actions: read`); `[]` releases untested and says so. |
+| `requiredChecks` | Exact names of the jobs that must be green on the released commit, e.g. `["test", "e2e / e2e paper@26.3"]` (a called workflow's job is `caller / job`; no wildcards, list every matrix cell). Every job of that name in every run on the commit counts: one red or unfinished blocks until that run is re-run. Limit: a job another run has not created yet cannot block; a required job still needs a real success. Required in Actions (with `actions: read`); `[]` releases untested and says so. Outside Actions the same jobs are demanded for the checked-out commit, unless `--untested allow`. |
 | `releaseChecks[]` | Optional checkers that may stop a release, see [Release checks](#release-checks). |
 | `releaseChecksJob` | Name of the workflow job that runs them, default `release checks`. |
 | `supportedVersions` | File holding `{"declared": [...], "tested": {...}}`, default `supported-versions.json`. `declared` is what every listing claims and is yours to edit; `tested` records the green runs that added a version. A red version is reported, never removed. A release that would list fewer versions than the store does today is refused (`--fewer-versions allow`). |
@@ -45,7 +46,8 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 | exit 1 | found something: blocks, or only warns with `"onFail": "warn"` |
 | anything else, a timeout, a missing program or file | could not run: always blocks |
 
-- Presets also demand the checker's JSON report, so a crash that ends with 1 counts as "could not run". `jarstone`
+- Presets also demand the checker's JSON report, and that it agrees with the exit code, so a crash that ends with 1
+  counts as "could not run", and so does a Configstone report that read no file. Everything in the report is shown. `jarstone`
   checks every artifact of kind `plugin` and warns by default, because that checker calls itself early. `configstone`
   blocks by default.
 - A check of your own must print what it found to stdout: exit 1 with nothing there (a missing script, a

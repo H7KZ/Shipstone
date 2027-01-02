@@ -1,6 +1,6 @@
 // CurseForge upload API: https://support.curseforge.com/en/support/solutions/articles/9000197321
 // Bukkit plugins and mods live on different hosts with different game version types.
-import { labels, list, multipart, need, releaseType } from './common.mjs'
+import { labels, list, multipart, need, releaseType, versionsFrom } from './common.mjs'
 
 const host = (ctx) => (ctx.config.platforms.curseforge.type === 'bukkit' ? 'https://dev.bukkit.org' : 'https://minecraft.curseforge.com')
 const auth = (ctx) => ({ 'x-api-token': need(ctx, 'CURSEFORGE_TOKEN') })
@@ -8,13 +8,14 @@ const projectId = (ctx) => ctx.config.platforms.curseforge.projectId
 const LOADER_NAMES = { fabric: 'Fabric', neoforge: 'NeoForge', forge: 'Forge', quilt: 'Quilt' }
 
 function wanted(ctx, artifact, gameVersions) {
-    if (ctx.config.platforms.curseforge.type === 'bukkit') return gameVersions.map((name) => ({ name, type: /^bukkit$/ }))
+    const from = versionsFrom(ctx, artifact)
+    if (ctx.config.platforms.curseforge.type === 'bukkit') return gameVersions.map((name) => ({ name, type: /^bukkit$/, from }))
     if (!artifact.environment?.length) throw new Error(`curseforge: artifact ${artifact.id} needs "environment": ["Server"] and/or "Client"`)
     return [
-        ...gameVersions.map((name) => ({ name, type: /^minecraft-/ })),
-        ...artifact.loaders.filter((l) => LOADER_NAMES[l]).map((l) => ({ name: LOADER_NAMES[l], type: /^modloader$/ })),
-        ...artifact.environment.map((name) => ({ name, type: /^environment$/ })),
-        ...(ctx.config.java ?? []).map((v) => ({ name: `Java ${v}`, type: /^java$/ })),
+        ...gameVersions.map((name) => ({ name, type: /^minecraft-/, from })),
+        ...artifact.loaders.filter((l) => LOADER_NAMES[l]).map((l) => ({ name: LOADER_NAMES[l], type: /^modloader$/, from: `"loaders" of ${artifact.id}` })),
+        ...artifact.environment.map((name) => ({ name, type: /^environment$/, from: `"environment" of ${artifact.id}` })),
+        ...(ctx.config.java ?? []).map((v) => ({ name: `Java ${v}`, type: /^java$/, from: '"java"' })),
     ]
 }
 
@@ -25,13 +26,13 @@ async function ids(ctx, wants) {
     if (!types.some((t) => t.slug === 'bukkit')) types.push({ id: 1, slug: 'bukkit' })
     const all = list(await ctx.http.request('GET', `${host(ctx)}/api/game/versions`, { headers }), 'curseforge versions')
     const missing = []
-    const found = wants.map(({ name, type }) => {
+    const found = wants.map(({ name, type, from }) => {
         const allowed = new Set(types.filter((t) => type.test(t.slug)).map((t) => t.id))
         const hit = all.find((v) => v.name === name && allowed.has(v.gameVersionTypeID))
-        if (!hit) missing.push(name)
+        if (!hit) missing.push(`${name} (${from})`)
         return hit?.id
     })
-    if (missing.length) throw new Error(`curseforge does not know: ${missing.join(', ')}`)
+    if (missing.length) throw new Error(`curseforge does not know: ${missing.join(', ')}. Wait until it does, or change what is named`)
     return [...new Set(found)]
 }
 
@@ -45,6 +46,8 @@ export const curseforge = {
     token: 'CURSEFORGE_TOKEN',
     // Moderation hides fresh uploads, so "not listed" never proves "not uploaded".
     authoritative: false,
+    // Only the Bukkit side has a public list of files; about a mod nobody can be asked.
+    readable: (ctx) => ctx.config.platforms.curseforge.type === 'bukkit',
     supports: (ctx, artifact) => (ctx.config.platforms.curseforge.type === 'bukkit') === (artifact.kind === 'plugin'),
 
     async preflight(ctx, artifact, gameVersions) {

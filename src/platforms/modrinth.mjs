@@ -1,12 +1,14 @@
 // Modrinth API v2: https://docs.modrinth.com/api/
-import { labels, list, multipart, need, releaseType } from './common.mjs'
+import { labels, list, multipart, need, releaseType, unclear, versionsFrom } from './common.mjs'
 
 const API = 'https://api.modrinth.com/v2'
 const auth = (ctx) => (ctx.env.MODRINTH_TOKEN ? { authorization: ctx.env.MODRINTH_TOKEN } : {})
 
 export async function project(ctx) {
-    const found = await ctx.http.request('GET', `${API}/project/${ctx.config.platforms.modrinth.project}`, { headers: auth(ctx) })
-    if (!found.id) throw new Error('modrinth: the project answer has no id')
+    const name = ctx.config.platforms.modrinth.project
+    const found = await ctx.http.find(`${API}/project/${name}`, { headers: auth(ctx) })
+    if (!found) throw new Error(`modrinth has no project "${name}", or hides it from this token: correct platforms.modrinth.project`)
+    if (!found.id) throw unclear('modrinth: the project answer has no id')
     return found
 }
 
@@ -23,14 +25,15 @@ export const modrinth = {
     async preflight(ctx, artifact, gameVersions) {
         const known = new Set(list(await ctx.http.request('GET', `${API}/tag/game_version`), 'modrinth game versions').map((v) => v.version))
         const unknown = gameVersions.filter((v) => !known.has(v))
-        if (unknown.length) throw new Error(`modrinth does not know the Minecraft versions ${unknown.join(', ')}`)
+        if (unknown.length) throw new Error(`modrinth does not know the Minecraft versions ${unknown.join(', ')}: wait until it does, or change ${versionsFrom(ctx, artifact)}`)
         const loaders = new Set(list(await ctx.http.request('GET', `${API}/tag/loader`), 'modrinth loaders').map((l) => l.name))
         const strange = artifact.loaders.filter((l) => !loaders.has(l))
-        if (strange.length) throw new Error(`modrinth does not know the loaders ${strange.join(', ')}`)
+        if (strange.length) throw new Error(`modrinth does not know the loaders ${strange.join(', ')}: correct "loaders" of ${artifact.id}`)
         const dependencies = []
         for (const dependency of ctx.config.dependencies ?? []) {
             if (!dependency.modrinth) continue
-            const found = await ctx.http.request('GET', `${API}/project/${dependency.modrinth}`)
+            const found = await ctx.http.find(`${API}/project/${dependency.modrinth}`)
+            if (!found) throw new Error(`modrinth has no project "${dependency.modrinth}": correct "dependencies"`)
             dependencies.push({ project_id: found.id, dependency_type: dependency.required ? 'required' : 'optional' })
         }
         return { projectId: (await project(ctx)).id, gameVersions, dependencies }

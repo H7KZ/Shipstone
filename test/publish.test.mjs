@@ -191,9 +191,7 @@ for (const [platform, read] of [
 test('the same version with other content is a conflict, not a second upload', async (t) => {
     const { cli, store, mock, root } = await setup(t, { config: { platforms: { modrinth: { project: 'my-plugin' } } } })
     store.modrinth.versions.push({ id: 'OLD', version_number: '1.2.0', loaders: ['paper'], files: [{ hashes: { sha1: 'other' } }] })
-    const run = await cli(['publish'])
-    assert.equal(run.code, 1)
-    assert.match(run.text, /different file/)
+    await assert.rejects(cli(['publish']), /different file/)
     assert.equal(mock.uploads('modrinth').length, 0)
 })
 
@@ -227,11 +225,11 @@ test('a jar of another version is refused', async (t) => {
     assert.equal(mock.requests.length, 0)
 })
 
-test('an untested version a store does not know stops that store before upload', async (t) => {
-    const { cli, mock } = await setup(t, { files: { 'supported-versions.json': '{"declared":["26.3","26.9"]}' } })
-    const run = await cli(['publish'])
-    assert.equal(run.code, 1)
+test('an untested version no store knows stops the release before it exists', async (t) => {
+    const { cli, mock, store } = await setup(t, { files: { 'supported-versions.json': '{"declared":["26.3","26.9"]}' } })
+    await assert.rejects(cli(['publish']), /nothing was published: modrinth does not know.*hangar does not know.*curseforge does not know/)
     for (const platform of ['modrinth', 'hangar', 'curseforge']) assert.equal(mock.uploads(platform).length, 0)
+    assert.equal(store.github.releases.length, 0)
 })
 
 test('plan shows the three requests and writes nothing', async (t) => {

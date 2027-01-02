@@ -56,16 +56,17 @@ export function judge(required, runs, currentRun) {
     return { green: !waiting.length && !failed.length, waiting, failed }
 }
 
-export async function requireChecks(ctx, { checksWaitMs = 30 * 60_000, checksPollMs = 20_000 } = {}) {
-    if (!ctx.env.GITHUB_ACTIONS) return
-    const named = ctx.config.requiredChecks
-    if (!named) throw new Error('set "requiredChecks" to the jobs that must be green before a release ([] releases untested)')
-    // The job that ran the release checks (no store tokens there) must be as green as any test.
-    const required = ctx.config.releaseChecks ? [...new Set([...named, ctx.config.releaseChecksJob ?? DEFAULT_JOB])] : named
-    if (!named.length) ctx.log('WARNING: "requiredChecks" is empty, releasing without demanding any test')
+export async function requireChecks(ctx, { checksWaitMs = 30 * 60_000, checksPollMs = 20_000, untested } = {}) {
+    const local = !ctx.env.GITHUB_ACTIONS
+    if (untested && !local) throw new Error('--untested is only for a publish outside Actions; there, "requiredChecks": [] releases untested')
+    if (!ctx.config.requiredChecks && !local) throw new Error('set "requiredChecks" to the jobs that must be green before a release ([] releases untested)')
+    const named = ctx.config.requiredChecks ?? []
+    if (untested && named.length) return ctx.log(`WARNING: releasing without asking for: ${named.join(', ')}`)
+    // The job that ran the release checks (no store tokens there) must be as green as any test. Outside Actions they ran here.
+    const required = ctx.config.releaseChecks && !local ? [...new Set([...named, ctx.config.releaseChecksJob ?? DEFAULT_JOB])] : named
+    if (!named.length) ctx.log('WARNING: "requiredChecks" is empty or not set, releasing without demanding any test')
     if (!required.length) return
-    const sha = ctx.env.GITHUB_SHA
-    if (!/^[0-9a-f]{40}$/.test(sha ?? '')) throw new Error('GITHUB_SHA is not a commit')
+    const sha = ctx.commit
     const until = Date.now() + checksWaitMs
     for (let delay = checksPollMs; ; delay = nextPoll(delay)) {
         const verdict = judge(required, await commitRuns(ctx, sha), ctx.env.GITHUB_RUN_ID)

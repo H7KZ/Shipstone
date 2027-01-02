@@ -15,7 +15,7 @@ const REQUIRED = ['build', 'e2e / e2e paper@26.3', 'e2e / e2e folia@26.3']
 const GREEN = REQUIRED.map((name) => job(name))
 
 async function world(t, runs, requiredChecks = REQUIRED) {
-    const w = await setup(t, { config: requiredChecks === null ? {} : { requiredChecks } })
+    const w = await setup(t, { config: { requiredChecks: requiredChecks ?? undefined } })
     w.store.github.runs = { [SHA]: runs }
     w.publish = () => w.cli(['publish', '--checks-wait', '0'], { extraEnv: CI })
     return w
@@ -128,7 +128,7 @@ test('CurseForge without the GitHub state is refused in CI and fine to warn abou
     const ci = await setup(t, { config })
     await assert.rejects(ci.cli(['publish'], { extraEnv: { CI: 'true' } }), /platforms\.github/)
     assert.equal(ci.mock.uploads('curseforge').length, 0)
-    const local = await setup(t, { config })
+    const local = await setup(t, { config, local: true })
     const run = await local.cli(['publish'])
     assert.equal(run.code, 0, run.text)
     assert.match(run.text, /WARNING.*\.shipstone/)

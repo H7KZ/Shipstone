@@ -7,6 +7,7 @@ import { curseforge } from './platforms/curseforge.mjs'
 import { modrinth } from './platforms/modrinth.mjs'
 
 const RELEASE = /^\d+\.\d+(\.\d+)?$/
+const SIDE = 'shipstone/mc-'
 
 export function compareVersions(a, b) {
     const [x, y] = [a, b].map((v) => v.split('.').map(Number))
@@ -67,6 +68,21 @@ export async function detect(ctx) {
     return { newestTested: newest, tag: release, candidates: candidates.map((version) => ({ version, paperBuild: builds?.get(version) ?? 0 })) }
 }
 
+/**
+ * The versions earlier runs proved for this release: on the branch, or on a side branch nobody has merged yet. They are
+ * read from there and not noted in the release, because its one comment belongs to `publish`: GitHub cannot refuse a
+ * write that is based on an old read, so with two writers one would undo the other.
+ */
+async function provenFor(ctx, file, tag) {
+    const proven = (data) => Object.entries(data.tested ?? {}).filter(([, run]) => run?.release === tag).map(([version]) => version)
+    const at = async (branch) => JSON.parse(Buffer.from(
+        (await github.gh(ctx).call('GET', `/contents/${file}?ref=${encodeURIComponent(branch)}`)).content, 'base64').toString('utf8'))
+    const side = list(await github.gh(ctx).call('GET', `/git/matching-refs/heads/${SIDE}`), 'side branches')
+    const out = proven(await at(ctx.env.GITHUB_REF_NAME))
+    for (const { ref } of side) out.push(...proven(await at(ref.replace('refs/heads/', ''))))
+    return out
+}
+
 async function claimOnStores(ctx, version, tag, previouslyTested) {
     const latest = await github.gh(ctx).call('GET', '/releases/latest')
     // The tests ran against one release; only that release's files may gain the version.
@@ -74,6 +90,7 @@ async function claimOnStores(ctx, version, tag, previouslyTested) {
     const state = github.readState(latest.body)
     if (!state) return ['files not touched: this release was made before the tool, add the version by hand']
     const notes = []
+    // "added" is what an older Shipstone noted; nothing writes it any more.
     const tested = [...new Set([...previouslyTested, ...(state.added ?? [])])]
     for (const artifact of ctx.config.artifacts) {
         // Its own version list was not what the test ran on.
@@ -97,10 +114,6 @@ async function claimOnStores(ctx, version, tag, previouslyTested) {
                 notes.push(`${store.id}: FAILED ${ctx.http.redact(error.message)}`)
             }
         }
-    }
-    if (!notes.some((n) => n.includes('FAILED'))) {
-        state.added = [...new Set([...(state.added ?? []), version])]
-        await github.patchRelease(ctx, latest.id, { body: github.writeState(latest.body, state) })
     }
     for (const store of ['hangar', 'spigot']) {
         if (ctx.config.platforms[store]) notes.push(`${store}: no public API for this, tick ${version} by hand (or it comes with the next release)`)
@@ -139,11 +152,11 @@ export async function record(ctx, { version, result, tag, paperBuild, runUrl, to
             await github.commitFiles(ctx, { base, branch: base, message, files })
         } catch (error) {
             // A protected branch: leave it on a side branch and say so.
-            await github.commitFiles(ctx, { base, branch: `shipstone/mc-${version}`, message, files, force: true })
-            notes.push(`merge the branch shipstone/mc-${version} (${base} refused the commit)`)
+            await github.commitFiles(ctx, { base, branch: `${SIDE}${version}`, message, files, force: true })
+            notes.push(`merge the branch ${SIDE}${version} (${base} refused the commit)`)
         }
     }
-    notes.push(...(await claimOnStores(ctx, version, tag, previous)))
+    notes.push(...(await claimOnStores(ctx, version, tag, [...previous, ...(await provenFor(ctx, file, tag))])))
     const ok = !notes.some((n) => n.includes('FAILED'))
     if (ok && !notes.some((n) => /by hand|merge the branch/.test(n))) await github.closeIssue(ctx, key)
     else await github.upsertIssue(ctx, key, `Minecraft ${version}: tests pass, finish the listing`, notes.map((n) => `- ${n}`).join('\n'))

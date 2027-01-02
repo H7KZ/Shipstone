@@ -8,7 +8,7 @@ import * as github from './github.mjs'
 import { pasteTexts } from './manual.mjs'
 import { modrinth } from './platforms/modrinth.mjs'
 import { openPullRequest, prepare, write } from './prepare.mjs'
-import { plan, publish, releasedFiles, status, storesFor } from './publish.mjs'
+import { checkNames, leftOut, plan, publish, recordedState, releasedFiles, status, storesFor } from './publish.mjs'
 import { runReleaseChecks } from './releasechecks.mjs'
 import { sync } from './sync.mjs'
 import { detect, record } from './watch.mjs'
@@ -18,9 +18,11 @@ export const HELP = `${NAME} ${VERSION} - one release for every Minecraft store
   status                      is there a release to make?
   plan                        the exact requests a release would send (writes nothing)
   checks                      run "releaseChecks"; fails when one blocks or could not run (writes nothing)
-  publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--fewer-versions allow] [--checks-wait MINUTES]
-                              in Actions, only once "requiredChecks" are green on the commit
-  verify [--wait MINUTES]     do all stores show this version with the right file?
+  publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--fewer-versions allow] [--checks-wait MINUTES] [--untested allow]
+                              only once "requiredChecks" are green on the commit; outside Actions --untested skips them
+  verify [--wait MINUTES] [--unchecked allow]
+                              do all stores show this version with the right file? CurseForge cannot be asked about
+                              mods: that is red unless --unchecked allows it
   prepare [--write | --pr --base BRANCH]   the next release: version, changelog, pull request
   check [--out FILE]          drift between the stores and the repository (reads only)
   report --in FILE            keep one issue in step with a check result
@@ -47,35 +49,51 @@ const options = {
     wait: { type: 'string', default: '0' }, write: { type: 'boolean' }, pr: { type: 'boolean' }, base: { type: 'string' },
     out: { type: 'string' }, in: { type: 'string' }, 'dry-run': { type: 'boolean' }, version: { type: 'string' },
     result: { type: 'string' }, tag: { type: 'string' }, 'paper-build': { type: 'string' }, 'run-url': { type: 'string' },
-    help: { type: 'boolean' }, 'checks-wait': { type: 'string' },
+    help: { type: 'boolean' }, 'checks-wait': { type: 'string' }, untested: { type: 'string' }, unchecked: { type: 'string' },
 }
 
 const many = (value) => value?.split(/[,\s]+/).filter(Boolean)
 
 async function verify(ctx, values, publishOptions) {
     const artifacts = await releasedFiles(ctx, loadArtifacts(ctx, publishOptions))
+    const sent = (await recordedState(ctx))?.entries ?? {}
+    const skipped = artifacts.flatMap(({ artifact }) => leftOut(ctx, artifact, publishOptions))
+    for (const { key, why } of skipped) ctx.log(`${key}: not checked, ${why}`)
     const until = Date.now() + Number(values.wait) * 60_000
     for (;;) {
         const rows = []
         for (const { artifact, file } of artifacts) {
             for (const store of storesFor(ctx, artifact, publishOptions)) {
+                const key = `${store.id}:${artifact.id}`
+                const accepted = sent[key]?.status === 'done'
+                if (store.readable && !store.readable(ctx)) {
+                    // Nothing to wait for: what was written down at the upload is all anybody can know.
+                    rows.push(accepted
+                        ? { key, final: true, unasked: true, good: values.unchecked === 'allow', state: `not checked, accepted as file ${sent[key].id}; this store cannot be asked` }
+                        : { key, final: true, state: 'not checked, and no upload is recorded' })
+                    continue
+                }
                 try {
                     const plan = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
                     const found = await store.find(ctx, artifact, plan, file)
                     const missing = found.gameVersions && plan.gameVersions.filter((v) => !found.gameVersions.includes(v))
-                    const state = found.state !== 'present' ? (found.reason ?? 'not visible yet')
-                        : missing?.length ? `missing versions ${missing.join(', ')}` : 'ok'
-                    rows.push({ key: `${store.id}:${artifact.id}`, state, pending: !store.authoritative && found.state === 'absent' })
+                    // Moderation is not a failure; the weekly check keeps looking. A file that was never sent is one.
+                    if (!store.authoritative && found.state === 'absent') {
+                        rows.push(accepted ? { key, good: true, state: 'waiting for moderation' } : { key, state: 'not visible, and no upload is recorded' })
+                    } else if (found.state !== 'present') rows.push({ key, state: found.reason ?? 'not visible yet' })
+                    else if (missing?.length) rows.push({ key, state: `missing versions ${missing.join(', ')}` })
+                    else rows.push({ key, final: true, good: true, state: 'ok' })
                 } catch (error) {
-                    rows.push({ key: `${store.id}:${artifact.id}`, state: ctx.http.redact(error.message) })
+                    rows.push({ key, state: `not checked, ${ctx.http.redact(error.message)}` })
                 }
             }
         }
-        const open = rows.filter((r) => r.state !== 'ok')
-        if (!open.length || Date.now() >= until) {
-            for (const row of rows) ctx.log(`${row.key}: ${row.pending ? 'waiting for moderation' : row.state}`)
-            // Moderation is not a failure; the weekly check keeps looking.
-            return open.every((r) => r.pending)
+        if (rows.every((r) => r.final) || Date.now() >= until) {
+            for (const row of rows) ctx.log(`${row.key}: ${row.state}`)
+            if (rows.some((r) => r.unasked && !r.good)) ctx.log('Look at the site once, or accept that nobody can check this with --unchecked allow')
+            if (!rows.length) ctx.log('no store was checked')
+            // A project that only releases to GitHub has no store to ask; one that left all of them out has.
+            return rows.length ? rows.every((r) => r.good) : !skipped.length
         }
         await new Promise((resolve) => setTimeout(resolve, 30_000))
     }
@@ -105,7 +123,8 @@ export async function run(argv, { env = process.env, log = console.log, httpOpti
         return 0
     }
     const ctx = createContext({ root: values.root, config: values.config, env, log, version: values.release, httpOptions })
-    const publishOptions = { ...publishDefaults, only: many(values.only), skip: many(values.skip), retry: many(values.retry), expect: values.expect, fewerVersions: values['fewer-versions'] === 'allow' }
+    const publishOptions = { ...publishDefaults, only: many(values.only), skip: many(values.skip), retry: many(values.retry), expect: values.expect, fewerVersions: values['fewer-versions'] === 'allow', untested: values.untested === 'allow' }
+    checkNames(ctx, publishOptions)
     if (values['checks-wait'] !== undefined) publishOptions.checksWaitMs = Number(values['checks-wait']) * 60_000
 
     switch (command) {

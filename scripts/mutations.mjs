@@ -46,7 +46,7 @@ MUTATIONS.push(
     ['a new file joins a release of another commit', 'src/publish.mjs', 'if (elsewhere) throw new Error(', 'if (false) throw new Error('],
     ['a listing may shrink', 'src/publish.mjs', 'if (lost.length) {', 'if (false) {'],
     ['the previous release is forgotten', 'src/publish.mjs', '...(recorded ?? [])', ''],
-    ['one refusal leaves the others to publish', 'src/publish.mjs', 'if (refused.length) throw', 'if (false) throw'],
+    ['one refusal leaves the others to publish', 'src/publish.mjs', 'if (!refused.length) return', 'return'],
     ['a hand-made draft is taken over', 'src/publish.mjs', 'if (!state || Object.keys(state.entries).length || !present.every(ours)) {', 'if (false) {'],
     ['a stale draft keeps its commit', 'src/publish.mjs', 'return github.patchRelease(ctx, release.id, { target_commitish: sha })', 'return release'],
     ['a draft is born without state', 'src/publish.mjs', 'github.writeState(ctx.changelog, { entries: {} })', 'ctx.changelog'],
@@ -59,12 +59,30 @@ MUTATIONS.push(
     ['only the current run is read', 'src/gate.mjs', 'for (const job of run.jobs.filter((j) => j.name === name)) {', 'for (const job of run.jobs.filter((j) => current(run) && j.name === name)) {'],
     ['only the first page is read', 'src/gate.mjs', 'if (!found.length || all.length >= answer.total_count) return all', 'return all'],
     ['wildcards are accepted', 'src/config.mjs', "c && !c.includes('*')", 'c'],
-    ['a refused token is ignored', 'src/publish.mjs', 'if (error.status === 401 || error.status === 403) refused.push', 'if (false) refused.push'],
+    ['a refused token is ignored', 'src/publish.mjs', "if (error.kind === 'ambiguous' || error.status === 429) continue", "if (error.kind === 'ambiguous' || error.status) continue"],
     ['a missing token is ignored', 'src/publish.mjs', 'refused.push(`${store.token} is not set`)\n', '\n'],
     ['Modrinth is not asked about the token', 'src/platforms/modrinth.mjs', 'await ctx.http.request(\'GET\', `${API}/user`, { headers: auth(ctx) })', ''],
     ['Hangar is not asked about the key', 'src/platforms/hangar.mjs', 'async authorize(ctx) {\n        await session(ctx)', 'async authorize(ctx) {'],
     ['polling never slows down', 'src/gate.mjs', 'Math.min(ms * 1.5, Math.max(ms, 120_000))', 'ms'],
     ['CI publishes without the GitHub state', 'src/publish.mjs', 'if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw', 'if (false) throw'],
+)
+
+MUTATIONS.push(
+    ['a refusal without an HTTP status is taken for a store that is down', 'src/publish.mjs', "if (error.kind === 'ambiguous' || error.status === 429) continue", 'if (!error.lost && error.status !== 401) continue'],
+    ['a store that is down stops the others', 'src/publish.mjs', "if (error.kind === 'ambiguous' || error.status === 429) continue", ''],
+    ['a conflict is found only after the release', 'src/publish.mjs', "if (found.state === 'conflict') throw new Error(`", "if (false) throw new Error(`"],
+    ['the stores are asked about the rebuilt file', 'src/publish.mjs', 'const asked = stale ? artifacts : ', 'const asked = true ? artifacts : '],
+    ['the released file is judged before its signature', 'src/publish.mjs', 'artifacts.map((item) => ({ ...item }))', 'artifacts'],
+    ['a store that fits nothing is silent', 'src/context.mjs', '    everyStoreFits(config)\n', ''],
+    ['a misspelt store is ignored', 'src/cli.mjs', '    checkNames(ctx, publishOptions)\n', ''],
+    ['a mod nobody can check is green', 'src/cli.mjs', "good: values.unchecked === 'allow'", 'good: true'],
+    ['a file never sent waits for moderation', 'src/cli.mjs', "const accepted = sent[key]?.status === 'done'", 'const accepted = true'],
+    ['versions on a side branch are forgotten', 'src/watch.mjs', 'for (const { ref } of side) out', 'for (const { ref } of []) out'],
+    ['a local release skips the required checks', 'src/gate.mjs', 'if (untested && named.length)', 'if (local && named.length)'],
+    ['a local release does not look at changed files', 'src/commit.mjs', 'if (changed.length) {', 'if (false) {'],
+    ['a local release takes an old jar', 'src/commit.mjs', 'mtimeMs / 1000) < since', 'mtimeMs / 1000) < 0'],
+    ['a commit GitHub lacks is tagged', 'src/commit.mjs', 'if (!(await gh(ctx).find(`/git/commits/${sha}`))) {', 'if (false) {'],
+    ['any suffix goes out as stable', 'src/platforms/common.mjs', 'if (!known) throw', "if (!known) return 'release'; if (0) throw"],
 )
 
 const root = fileURLToPath(new URL('..', import.meta.url))

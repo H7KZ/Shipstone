@@ -13,8 +13,6 @@ const config = {
         github: { repository: 'o/r' },
         modrinth: { project: 'my-plugin' },
         curseforge: { projectId: 99, type: 'mod' },
-        hangar: { project: 'MyPlugin' },
-        spigot: { resourceId: 100001 },
     },
 }
 const files = {
@@ -22,15 +20,13 @@ const files = {
     'build/MyMod-neoforge-1.2.0.jar': zip({ 'META-INF/neoforge.mods.toml': '[[mods]]\nmodId="mymod"\nversion="1.2.0"\n' }),
 }
 
-test('each loader gets its own version; plugin-only stores are left out', async (t) => {
+test('each loader gets its own version', async (t) => {
     const { cli, store, mock } = await setup(t, { config, files })
     const run = await cli(['publish'])
     assert.equal(run.code, 0, run.text)
     assert.deepEqual(store.modrinth.versions.map((v) => [v.version_number, v.loaders]).sort(), [
         ['1.2.0+fabric', ['fabric']], ['1.2.0+neoforge', ['neoforge']],
     ])
-    assert.equal(store.hangar.versions.size, 0)
-    assert.equal(store.github.issues.length, 0)
     assert.deepEqual(mock.violations(), [])
     assert.equal((await cli(['publish'])).code, 0)
     assert.equal(mock.uploads('modrinth').length, 2)
@@ -56,9 +52,8 @@ test('a fabric jar handed over as neoforge is refused', async (t) => {
 
 test('a mod artifact without an environment is not guessed', async (t) => {
     const bare = { ...config, artifacts: config.artifacts.map(({ environment, ...a }) => a) }
-    const { cli, mock } = await setup(t, { config: bare, files })
-    const run = await cli(['publish'])
-    assert.equal(run.code, 1)
-    assert.match(run.text, /environment/)
+    const { cli, mock, store } = await setup(t, { config: bare, files })
+    await assert.rejects(cli(['publish']), /environment/)
+    assert.equal(store.github.releases.length, 0)
     assert.equal(mock.uploads('curseforge').length, 0)
 })

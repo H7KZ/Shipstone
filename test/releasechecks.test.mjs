@@ -3,7 +3,11 @@ import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { test } from 'node:test'
-import { setup, stored } from './helpers.mjs'
+import { PRESETS } from '../src/releasechecks.mjs'
+import { setup as anywhere, stored } from './helpers.mjs'
+
+// Outside Actions `publish` runs the checks itself; the tests about Actions say so.
+const setup = (t, options) => anywhere(t, { actions: false, ...options })
 
 const none = { modrinth: 0, hangar: 0, curseforge: 0 }
 const SHA = 'a'.repeat(40)
@@ -18,8 +22,9 @@ console.error('tokens seen: ' + Object.keys(process.env).filter((k) => /TOKEN|_K
 process.exit(Number(code?.slice(7) ?? 0))
 `
 const check = (exit, extra = {}) => ({ name: `ends ${exit}`, run: ['node', 'check.mjs', `--exit=${exit}`], ...extra })
+const answers = (preset, exit, answer) => PRESETS[preset].answered(JSON.stringify(answer), exit)
 const configstone = (args, extra = {}) => ({ preset: 'configstone', tool: 'check.mjs', args, ...extra })
-const world = (t, releaseChecks, config = {}) => setup(t, { config: { releaseChecks, ...config }, files: { 'check.mjs': FAKE } })
+const world = (t, releaseChecks, config = {}, local = false) => setup(t, { local, config: { releaseChecks, ...config }, files: { 'check.mjs': FAKE } })
 
 const good = {
     'a clean check': [check(0)],
@@ -28,7 +33,7 @@ const good = {
 }
 for (const [name, checks] of Object.entries(good)) {
     test(`${name} lets the release out`, async (t) => {
-        const w = await world(t, checks)
+        const w = await world(t, checks, {}, true)
         const dry = await w.cli(['checks'])
         assert.equal(dry.code, 0, dry.text)
         assert.equal(w.mock.requests.length, 0)
@@ -50,7 +55,7 @@ const blocked = {
 }
 for (const [name, [checks, says]] of Object.entries(blocked)) {
     test(`nothing is released after ${name}`, async (t) => {
-        const w = await world(t, checks)
+        const w = await world(t, checks, {}, true)
         const dry = await w.cli(['checks'])
         assert.equal(dry.code, 1, dry.text)
         assert.match(dry.text, says)
@@ -136,6 +141,28 @@ test('a report that contradicts the exit code could not run', async (t) => {
     const w = await world(t, [configstone(['--report', '--exit=1'])])
     const run = await w.cli(['checks'])
     assert.match(run.text, /COULD NOT RUN +configstone/)
+})
+
+test('a Jarstone report that contradicts the exit code is no answer either', () => {
+    const breaks = { level: 'BREAKS', check: 'method', what: 'gone', where: 'A.b', server: 'paper:26.3' }
+    const unsure = { ...breaks, level: 'UNSURE' }
+    assert.equal(answers('jarstone', 0, { findings: [breaks], notChecked: [] }), false)
+    assert.equal(answers('jarstone', 1, { findings: [], notChecked: [] }), false)
+    assert.equal(answers('jarstone', 0, { findings: [], notChecked: [{ server: 'paper:26.3', why: 'x' }] }), false)
+    assert.equal(answers('jarstone', 0, { findings: [unsure], notChecked: [] }), true)
+    assert.equal(answers('jarstone', 0, { findings: [] }), true)
+    assert.equal(answers('jarstone', 1, { findings: [breaks] }), true)
+})
+
+test('what Jarstone found is shown, also when it did not fail the run', () => {
+    const report = { findings: [{ level: 'UNSURE', check: 'method', what: 'gone', where: 'A.b', server: 'paper:26.3' }], notChecked: [] }
+    assert.deepEqual(PRESETS.jarstone.describe(JSON.stringify(report)), ['UNSURE method A.b on paper:26.3: gone'])
+})
+
+test('Configstone that read no file has checked nothing', () => {
+    const stats = { sources: 0, configs: 0, languages: 0, docs: 0 }
+    assert.equal(answers('configstone', 0, { findings: [], stats }), false)
+    assert.equal(answers('configstone', 0, { findings: [], stats: { ...stats, configs: 1 } }), true)
 })
 
 test('a named variable is dropped only for a secret, and that is said', async (t) => {

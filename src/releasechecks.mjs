@@ -22,16 +22,20 @@ const report = (text) => {
     }
 }
 
+const parsed = (text, key) => JSON.parse(text)[key]
+
 // A preset knows its checker's command line and that a real answer is JSON. A crash that happens to end with 1
 // ("cannot find module", "unable to access jarfile") is therefore not taken for a finding.
 export const PRESETS = {
     configstone: {
         onFail: 'block',
         commands: (ctx, check) => [{ run: [process.execPath, tool(ctx, check), ctx.root, '--json', ...(check.args ?? [])] }],
-        // A report that contradicts the exit code is no answer: errors with 0, or nothing found with 1.
+        // A report that contradicts the exit code is no answer: errors with 0, or nothing found with 1. Neither is
+        // one that says it read no file at all.
         answered: (stdout, status) => {
             const findings = report(stdout)
-            return Boolean(findings) && (status === 0 ? !findings.some((f) => f.level === 'error') : findings.length > 0)
+            const read = findings && Object.values(parsed(stdout, 'stats') ?? {})
+            return Boolean(findings) && !(read.length && read.every((n) => n === 0)) && (status === 0 ? !findings.some((f) => f.level === 'error') : findings.length > 0)
         },
         // Also what does not fail the run is shown: a warning nobody sees protects nothing.
         describe: (stdout) => report(stdout).map((f) => `${f.level} ${f.id} ${f.file}:${f.line} ${f.message}`),
@@ -49,7 +53,15 @@ export const PRESETS = {
                 return { label: artifact.id, run: ['java', '-jar', java, jar, '--json', ...(check.args ?? [])] }
             })
         },
-        answered: (stdout) => report(stdout) !== undefined,
+        // The same rule: something that breaks, or a server that was not checked, does not end with 0.
+        answered: (stdout, status) => {
+            const findings = report(stdout)
+            return Boolean(findings) && (status === 0 ? !findings.some((f) => f.level === 'BREAKS') && !parsed(stdout, 'notChecked')?.length : findings.length > 0)
+        },
+        describe: (stdout) => [
+            ...report(stdout).map((f) => `${f.level} ${f.check} ${f.where} on ${f.server}: ${f.what}`),
+            ...(parsed(stdout, 'notChecked') ?? []).map((s) => `NOT CHECKED ${s.server}: ${s.why}`),
+        ],
     },
 }
 

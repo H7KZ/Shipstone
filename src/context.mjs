@@ -1,7 +1,7 @@
 // Everything one command needs, and the files it works on.
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { basename, join, resolve } from 'node:path'
-import { WORK_DIR } from './brand.mjs'
+import { CONFIG_FILE, WORK_DIR } from './brand.mjs'
 import { artifactPath, changelogFor, currentVersion, loadConfig, supportedVersions, tagFor } from './config.mjs'
 import { createHttp } from './http.mjs'
 import { checkJar, hashes } from './jar.mjs'
@@ -12,9 +12,20 @@ import { modrinth } from './platforms/modrinth.mjs'
 export const STORES = [modrinth, hangar, curseforge]
 const SECRET_NAMES = ['GITHUB_TOKEN', 'MODRINTH_TOKEN', 'HANGAR_API_KEY', 'CURSEFORGE_TOKEN', 'DISCORD_WEBHOOK']
 
+/** A store that fits no artifact would never get a file, and every command would stay green about it. */
+function everyStoreFits(config) {
+    const takes = { ...Object.fromEntries(STORES.map((s) => [s.id, (a) => s.supports({ config }, a)])), spigot: (a) => a.kind === 'plugin' }
+    for (const [id, fits] of Object.entries(takes)) {
+        if (!config.platforms[id] || config.artifacts.some(fits)) continue
+        throw new Error(`${CONFIG_FILE}: platforms.${id} fits no artifact, so it would never get a file: ` +
+            (id === 'curseforge' ? '"type" is "bukkit" for plugins and "mod" for mods' : 'take it out, or correct "kind" and "loaders" of the artifact'))
+    }
+}
+
 export function createContext({ root = '.', config: file, env = process.env, version, log = console.log, httpOptions } = {}) {
     const base = resolve(root)
     const config = loadConfig(base, file)
+    everyStoreFits(config)
     const secrets = SECRET_NAMES.map((n) => env[n]).filter(Boolean)
     const release = version ?? currentVersion(base, config)
     // A webhook address is a secret in its parts too: with the query cut off, and its last path segment.

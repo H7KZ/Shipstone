@@ -1,12 +1,12 @@
 // Hangar public API v1: https://hangar.papermc.io/api-docs . The internal API is deliberately not used.
-import { PLUGIN_LOADERS, labels, list, multipart, need, releaseType } from './common.mjs'
+import { PLUGIN_LOADERS, labels, list, multipart, need, releaseType, unclear, versionsFrom } from './common.mjs'
 
 export const API = 'https://hangar.papermc.io/api/v1'
 
 export async function session(ctx) {
     const key = need(ctx, 'HANGAR_API_KEY')
     const answer = await ctx.http.request('POST', `${API}/authenticate?apiKey=${encodeURIComponent(key)}`, { idempotent: true })
-    if (!answer.token) throw new Error('hangar: authentication answered without a token')
+    if (!answer.token) throw unclear('hangar: authentication answered without a token')
     ctx.secrets.push(answer.token)
     return { authorization: answer.token }
 }
@@ -34,7 +34,7 @@ export const hangar = {
         const answer = list(await ctx.http.request('GET', `${API}/platforms/${platform}/versions`), 'hangar platform versions')
         const known = new Set(answer.flatMap((v) => [v.version, ...(v.subVersions ?? [])]))
         const unknown = gameVersions.filter((v) => !known.has(v))
-        if (unknown.length) throw new Error(`hangar does not know the ${platform} versions ${unknown.join(', ')}`)
+        if (unknown.length) throw new Error(`hangar does not know the ${platform} versions ${unknown.join(', ')}: wait until it does, or change ${versionsFrom(ctx, artifact)}`)
         return { platform, gameVersions }
     },
 
@@ -56,11 +56,14 @@ export const hangar = {
         const found = await ctx.http.find(`${API}/projects/${slug(ctx)}/versions/${encodeURIComponent(number)}`, { headers })
         if (!found) {
             // A wrong project name also answers 404; make sure the project itself is there.
-            await ctx.http.request('GET', `${API}/projects/${slug(ctx)}`, { headers })
+            if (!(await ctx.http.find(`${API}/projects/${slug(ctx)}`, { headers }))) {
+                throw new Error(`hangar has no project "${slug(ctx)}": correct platforms.hangar.project`)
+            }
             return { state: 'absent' }
         }
+        if (!found.name) throw unclear('hangar: the version answer has no name')
         const download = found.downloads?.[plan.platform]
-        if (!found.name || !download) return { state: 'conflict', reason: `version ${number} exists without a ${plan.platform} file` }
+        if (!download) return { state: 'conflict', reason: `version ${number} exists without a ${plan.platform} file` }
         if (download.fileInfo?.sha256Hash !== file.sha256) return { state: 'conflict', reason: `version ${number} already exists with a different file` }
         return { state: 'present', id: found.name, gameVersions: found.platformDependencies?.[plan.platform] ?? [] }
     },

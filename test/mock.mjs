@@ -35,6 +35,8 @@ export async function startMock() {
         spigot: { id: 100001, title: 'MyPlugin', tag: 'Summary.', current_version: '0.0.1', supported_minecraft_versions: ['26.3'] },
         fill: { '26.3': 'STABLE' },
         fabric: [], neoforge: [], discord: [], dead: new Set(), badTokens: new Set(),
+        // What one host alone does not know (versions, loaders), and paths that are not there.
+        unknown: {}, missing: new Set(),
     }
     const requests = []
     const faults = []
@@ -96,11 +98,18 @@ export async function startMock() {
             Object.assign(g.issues[m[1] - 1], json)
             return [200, g.issues[m[1] - 1]]
         }
-        if ((m = /^\/contents\/(.+)$/.exec(rest))) return [200, { content: Buffer.from(g.files[decodeURIComponent(m[1])]).toString('base64') }]
+        if ((m = /^\/contents\/(.+)$/.exec(rest))) {
+            const side = g.trees.get(g.commits.get(g.refs.get(query.get('ref')))?.tree)?.find((f) => f.path === decodeURIComponent(m[1]))
+            return [200, { content: Buffer.from(side?.content ?? g.files[decodeURIComponent(m[1])]).toString('base64') }]
+        }
+        if ((m = /^\/git\/matching-refs\/heads\/(.+)$/.exec(rest))) {
+            return [200, [...g.refs].filter(([name]) => name.startsWith(m[1])).map(([name, sha]) => ({ ref: `refs/heads/${name}`, object: { sha } }))]
+        }
         if ((m = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) {
             const sha = m[1] === 'main' ? g.head : g.refs.get(m[1])
             return sha ? [200, { object: { sha } }] : [404, {}]
         }
+        if (g.unpushed && /^\/git\/commits\/[0-9a-f]{40}$/.test(rest)) return [404, {}]
         if ((m = /^\/git\/commits\/(.+)$/.exec(rest))) return [200, { sha: m[1], tree: { sha: 't0' }, message: g.commits.get(m[1])?.message ?? 'base' }]
         if (rest === '/git/trees') {
             const sha = `t${g.nextId++}`
@@ -150,6 +159,8 @@ export async function startMock() {
             const page = Number(url.searchParams.get('page') ?? 1)
             return [200, { total_count: all.length, [id ? 'jobs' : 'workflow_runs']: all.slice((page - 1) * 100, page * 100) }]
         }
+        const game = GAME.filter((v) => !store.unknown[host]?.includes(v))
+        if (store.missing.has(path)) return [404, {}]
         const guarded = method !== 'GET' || path === '/v2/user' || host === 'dev.bukkit.org'
         if (store.badTokens.has(host) && guarded) return [401, {}]
         if (host === 'api.github.com' || host === 'uploads.github.com') return github(method, path, url.searchParams, json, body)
@@ -158,8 +169,8 @@ export async function startMock() {
             const s = store.modrinth
             const version = (id) => s.versions.find((v) => v.id === id)
             if (path === '/v2/user') return headers.authorization ? [200, { id: 'USER1' }] : [401, {}]
-            if (path === '/v2/tag/game_version') return [200, GAME.map((v) => ({ version: v }))]
-            if (path === '/v2/tag/loader') return [200, ['bukkit', 'spigot', 'paper', 'purpur', 'folia', 'fabric', 'neoforge'].map((name) => ({ name }))]
+            if (path === '/v2/tag/game_version') return [200, game.map((v) => ({ version: v }))]
+            if (path === '/v2/tag/loader') return [200, ['bukkit', 'spigot', 'paper', 'purpur', 'folia', 'fabric', 'neoforge'].filter((l) => !store.unknown[host]?.includes(l)).map((name) => ({ name }))]
             if (method === 'POST' && path === '/v2/version') {
                 const bad = violations(spec('modrinth-create-version'), form.data)
                 if (!headers.authorization) return [401, {}]
@@ -195,7 +206,7 @@ export async function startMock() {
         if (host === 'hangar.papermc.io') {
             const s = store.hangar
             if (path === '/api/v1/authenticate') return [200, { token: 'mock-session-token', expiresIn: 1000 }]
-            if ((m = /^\/api\/v1\/platforms\/(\w+)\/versions$/.exec(path))) return [200, GAME.map((v) => ({ version: v, subVersions: [] }))]
+            if ((m = /^\/api\/v1\/platforms\/(\w+)\/versions$/.exec(path))) return [200, game.map((v) => ({ version: v, subVersions: [] }))]
             if (/\/upload$/.test(path)) {
                 const bad = violations(spec('hangar-version-upload'), form.versionUpload)
                 if (!headers.authorization) return [401, {}]
@@ -232,7 +243,7 @@ export async function startMock() {
                     : [{ id: 10, slug: 'minecraft-26' }, { id: 11, slug: 'modloader' }, { id: 12, slug: 'environment' }, { id: 13, slug: 'java' }]]
             }
             if (path === '/api/game/versions') {
-                return [200, bukkit ? GAME.map((name) => ({ id: BUKKIT_ID(name), name, gameVersionTypeID: 1 }))
+                return [200, bukkit ? game.map((name) => ({ id: BUKKIT_ID(name), name, gameVersionTypeID: 1 }))
                     : Object.entries(MOD_IDS).map(([name, id]) => ({ id, name, gameVersionTypeID: MOD_TYPE(name) }))]
             }
             const known = new Set(bukkit ? GAME.map(BUKKIT_ID) : Object.values(MOD_IDS))
@@ -321,7 +332,13 @@ export async function startMock() {
         sockets.add(socket)
         socket.on('close', () => sockets.delete(socket))
     })
-    await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    const listen = () => new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
+    await listen()
+    // `fetch` refuses this port ("bad port"), and a system may be set up to hand it out.
+    while (server.address().port === 10080) {
+        await new Promise((resolve) => server.close(resolve))
+        await listen()
+    }
 
     return {
         url: `http://127.0.0.1:${server.address().port}`,

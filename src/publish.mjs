@@ -7,6 +7,7 @@ import { createHmac } from 'node:crypto'
 import { existsSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { WORK_DIR } from './brand.mjs'
+import { releasedCommit } from './commit.mjs'
 import { STORES, fileOf, gameVersionsOf, loadArtifacts, workFile } from './context.mjs'
 import { requireChecks } from './gate.mjs'
 import * as github from './github.mjs'
@@ -22,6 +23,32 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 export function storesFor(ctx, artifact, { only, skip } = {}) {
     return STORES.filter((s) => ctx.config.platforms[s.id] && s.supports(ctx, artifact))
         .filter((s) => (!only || only.includes(s.id)) && !skip?.includes(s.id))
+}
+
+/** What `storesFor` does not return, and why: a store that gets nothing is named, never just missing. */
+export function leftOut(ctx, artifact, options) {
+    const chosen = storesFor(ctx, artifact, options)
+    return STORES.filter((s) => ctx.config.platforms[s.id] && !chosen.includes(s)).map((s) => ({
+        key: `${s.id}:${artifact.id}`,
+        why: s.supports(ctx, artifact) ? 'left out by --only or --skip'
+            : `left out, it takes no ${artifact.kind === 'plugin' ? `${artifact.loaders.join('/')} plugin` : artifact.kind}`,
+    }))
+}
+
+/** A misspelt store would select nothing, and the release would be public on GitHub alone. */
+export function checkNames(ctx, { only, skip, retry }) {
+    const configured = STORES.filter((s) => ctx.config.platforms[s.id])
+    const uploads = configured.flatMap((s) => ctx.config.artifacts.filter((a) => s.supports(ctx, a)).map((a) => `${s.id}:${a.id}`))
+    for (const [flag, names, known] of [
+        ['--only', only, configured.map((s) => s.id)],
+        ['--skip', skip, STORES.map((s) => s.id)],
+        ['--retry', retry, ['none', ...configured.map((s) => s.id), ...uploads]],
+    ]) {
+        if (!names) continue
+        const wrong = names.find((name) => !known.includes(name))
+        if (wrong !== undefined) throw new Error(`${flag}: unknown name "${wrong}"; here it takes ${known.join(', ') || 'nothing'}`)
+        if (!names.length) throw new Error(`${flag} names nothing; here it takes ${known.join(', ') || 'nothing'}`)
+    }
 }
 
 /** The exact requests a release would send. Reads only. */
@@ -49,7 +76,7 @@ export async function plan(ctx, options = {}) {
 
 /** The release of this version, on the commit being released, or a reason to stop. */
 async function ownRelease(ctx) {
-    const sha = ctx.env.GITHUB_SHA
+    const sha = ctx.commit
     let release = await github.findRelease(ctx, ctx.tag)
     // GitHub ignores the target commit when the tag is already there, so ask before a draft is published too.
     const tagged = await github.tagCommit(ctx, ctx.tag)
@@ -103,7 +130,8 @@ export async function releasedFiles(ctx, artifacts) {
     if (!recorded) return artifacts
     const present = await github.assets(ctx, release.id)
     for (const item of artifacts) {
-        const asset = present.find((a) => a.name === item.file.name)
+        // An upload that was cut off is no released file; `openState` sends it again.
+        const asset = present.find((a) => a.name === item.file.name && a.state === 'uploaded')
         if (asset && recorded[asset.name] && asset.digest !== `sha256:${item.file.sha256}`) {
             item.file = fileOf(asset.name, await github.downloadAsset(ctx, asset))
             if (item.file.sha256 !== recorded[asset.name]) throw new Error(`${asset.name} on the release is not the file first released`)
@@ -112,13 +140,20 @@ export async function releasedFiles(ctx, artifacts) {
     return artifacts
 }
 
+const localName = (ctx) => `state-${ctx.version}.json`
+
+/** What earlier runs wrote down about this version, or undefined. */
+export async function recordedState(ctx) {
+    if (ctx.config.platforms.github) return github.readState((await github.findRelease(ctx, ctx.tag))?.body)
+    const path = join(ctx.root, WORK_DIR, localName(ctx))
+    return existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : undefined
+}
+
 /** State lives in the GitHub release notes; without GitHub (a local run) in the work folder. */
 async function openState(ctx, artifacts) {
     if (!ctx.config.platforms.github) {
-        const name = `state-${ctx.version}.json`
-        const path = join(ctx.root, WORK_DIR, name)
-        const data = existsSync(path) ? JSON.parse(readFileSync(path, 'utf8')) : { entries: {} }
-        return { data, save: async () => workFile(ctx, name, JSON.stringify(data, null, 2)), finish: async () => {} }
+        const data = (await recordedState(ctx)) ?? { entries: {} }
+        return { data, save: async () => workFile(ctx, localName(ctx), JSON.stringify(data, null, 2)) }
     }
 
     let { release, elsewhere } = await ownRelease(ctx)
@@ -182,12 +217,19 @@ async function keepsVersions(ctx, store, artifact, prepared, options) {
     }
 }
 
-/** All stores at once, before the release exists: a refusal must not leave half a release behind. */
-async function checkVersions(ctx, artifacts, options) {
+/**
+ * All stores at once, before the release exists: a refusal that is certain must not leave half a release behind.
+ * Only a store that gives no clear answer now (down, rate limited) concerns itself alone: its turn comes later.
+ */
+async function checkStores(ctx, artifacts, options) {
     const release = ctx.config.platforms.github ? await github.findRelease(ctx, ctx.tag) : undefined
-    const sent = github.readState(release?.body)?.entries ?? {}
+    const sent = (release ? github.readState(release.body) : await recordedState(ctx))?.entries ?? {}
+    // The stores are asked about the file that was released first, not about a rebuild of it. Copies, because
+    // `openState` has yet to judge that file. A draft of another commit is built again, so its file does not count.
+    const stale = release?.draft && release.target_commitish !== ctx.commit
+    const asked = stale ? artifacts : await releasedFiles(ctx, artifacts.map((item) => ({ ...item })))
     const refused = []
-    for (const { artifact } of artifacts) {
+    for (const { artifact, file } of asked) {
         for (const store of storesFor(ctx, artifact, options)) {
             if (sent[`${store.id}:${artifact.id}`]?.status === 'done') continue
             if (!ctx.env[store.token]) {
@@ -198,14 +240,20 @@ async function checkVersions(ctx, artifacts, options) {
                 await store.authorize?.(ctx)
                 const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
                 await keepsVersions(ctx, store, artifact, prepared, options)
+                const found = await store.find(ctx, artifact, prepared, file)
+                if (found.state === 'conflict') throw new Error(`${found.reason}: release a new version, or delete that one in the store`)
             } catch (error) {
-                // A store that is only down concerns that store alone: it is retried when its turn comes.
-                if (error.lost) refused.push(error.message)
-                if (error.status === 401 || error.status === 403) refused.push(`${store.token} was refused: ${ctx.http.redact(error.message)}`)
+                if (error.kind === 'ambiguous' || error.status === 429) continue
+                const message = ctx.http.redact(error.message)
+                if (error.status === 401 || error.status === 403) refused.push(`${store.token} was refused: ${message}`)
+                else refused.push(message.startsWith(store.id) ? message : `${store.id}: ${message}`)
             }
         }
     }
-    if (refused.length) throw new Error(`nothing was published: ${[...new Set(refused)].join('; ')}`)
+    if (!refused.length) return
+    const begun = (release && !release.draft) || Object.values(sent).some((entry) => entry.status === 'done')
+    throw new Error(`nothing ${begun ? 'more ' : ''}was published: ${[...new Set(refused)].join('; ')}. ` +
+        'Correct that and run again, or leave a store out with --skip')
 }
 
 async function send(ctx, store, item, state, options) {
@@ -286,6 +334,7 @@ async function announce(ctx, state, url) {
 
 export async function publish(ctx, options = {}) {
     if (!ctx.changelog) throw new Error(`the changelog has no section for ${ctx.version}`)
+    releaseType(ctx.version)
     const artifacts = loadArtifacts(ctx, options)
     // CurseForge cannot be asked what it already has, so the state in the GitHub release is the only memory.
     if (ctx.config.platforms.curseforge && !ctx.config.platforms.github) {
@@ -293,6 +342,7 @@ export async function publish(ctx, options = {}) {
         if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw new Error(`refused: ${lost}. Add "github": {} to "platforms"`)
         ctx.log(`WARNING: ${lost}; keep that folder`)
     }
+    ctx.commit = await releasedCommit(ctx, artifacts, options)
     // Before the release and its tag exist: a red commit leaves nothing behind.
     // In Actions the checks ran in their own job, which the gate demands; elsewhere they run here.
     if (ctx.config.releaseChecks && !ctx.env.GITHUB_ACTIONS) {
@@ -300,10 +350,11 @@ export async function publish(ctx, options = {}) {
         if (!checked.ok) throw new Error(`nothing was published: ${checked.verdict}`)
     }
     await requireChecks(ctx, options)
-    await checkVersions(ctx, artifacts, options)
+    await checkStores(ctx, artifacts, options)
     const state = await openState(ctx, artifacts)
     const results = []
     for (const item of artifacts) {
+        for (const { key, why } of leftOut(ctx, item.artifact, options)) ctx.log(`${key}: ${why}`)
         for (const store of storesFor(ctx, item.artifact, options)) {
             const key = `${store.id}:${item.artifact.id}`
             try {

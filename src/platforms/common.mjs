@@ -10,9 +10,13 @@ export function labels(ctx, artifact) {
     }
 }
 
+/** A suffix nobody can place (-SNAPSHOT, -dev, -1) must not go out as a stable release. */
 export function releaseType(version) {
-    if (/-alpha/i.test(version)) return 'alpha'
-    return /-(beta|rc|pre)/i.test(version) ? 'beta' : 'release'
+    const suffix = version.replace(/^[^-]*/, '')
+    if (!suffix) return 'release'
+    const known = /^-(alpha|beta|rc|pre)([.-]?\d+)*$/i.exec(suffix)
+    if (!known) throw new Error(`"${version}" is not a version to release: after the numbers only alpha, beta, rc or pre with a number may follow`)
+    return known[1].toLowerCase() === 'alpha' ? 'alpha' : 'beta'
 }
 
 export function need(ctx, name) {
@@ -21,9 +25,16 @@ export function need(ctx, name) {
     return value
 }
 
+/** An answer that proves nothing: the store may well say something else in a minute. */
+export const unclear = (message) => Object.assign(new Error(message), { kind: 'ambiguous' })
+
+/** Where the Minecraft versions of an artifact are written, for a message that says what to change. */
+export const versionsFrom = (ctx, artifact) =>
+    artifact.gameVersions ? `"gameVersions" of ${artifact.id}` : `"declared" in ${ctx.config.supportedVersions ?? 'supported-versions.json'}`
+
 /** A list is only trusted when it is a list: an odd answer must never read as "nothing there". */
 export function list(value, what) {
-    if (!Array.isArray(value)) throw Object.assign(new Error(`${what}: expected a list, got something else`), { kind: 'ambiguous' })
+    if (!Array.isArray(value)) throw unclear(`${what}: expected a list, got something else`)
     return value
 }
 

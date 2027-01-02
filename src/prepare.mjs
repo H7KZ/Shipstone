@@ -1,8 +1,8 @@
 // The release pull request writes itself: next version from the commits, version bumped everywhere,
 // changelog section added. Merging it is the release.
-import { execFileSync } from 'node:child_process'
 import { existsSync, writeFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { git } from './commit.mjs'
 import { changelogFor, currentVersion, inside, matches, read, tagFor } from './config.mjs'
 import * as github from './github.mjs'
 import { list } from './platforms/common.mjs'
@@ -10,8 +10,6 @@ import { compareVersions } from './watch.mjs'
 
 export const BRANCH = 'release/next'
 const SUBJECT = 'chore(release):'
-
-const git = (root, ...args) => execFileSync('git', args, { cwd: root, encoding: 'utf8', maxBuffer: 32e6 })
 
 function lastRelease(ctx) {
     const prefix = ctx.config.tag.split('{version}')[0]
