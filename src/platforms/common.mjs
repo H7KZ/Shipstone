@@ -28,6 +28,24 @@ export function need(ctx, name) {
 /** An answer that proves nothing: the store may well say something else in a minute. */
 export const unclear = (message) => Object.assign(new Error(message), { kind: 'ambiguous' })
 
+/** No clear answer now: down, unreadable or rate limited. Anything else is certain. */
+export const isUnclear = (error) => error.kind === 'ambiguous' || error.status === 429
+
+/** Asks every question, so that one without an answer does not hide a certain refusal behind it. */
+export async function askAll(...questions) {
+    const answers = []
+    const failed = []
+    for (const question of questions) {
+        try {
+            answers.push(await question())
+        } catch (error) {
+            failed.push(error)
+        }
+    }
+    if (failed.length) throw failed.find((error) => !isUnclear(error)) ?? failed[0]
+    return answers
+}
+
 /** Where the Minecraft versions of an artifact are written, for a message that says what to change. */
 export const versionsFrom = (ctx, artifact) =>
     artifact.gameVersions ? `"gameVersions" of ${artifact.id}` : `"declared" in ${ctx.config.supportedVersions ?? 'supported-versions.json'}`

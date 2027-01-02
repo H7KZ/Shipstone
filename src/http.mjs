@@ -40,6 +40,9 @@ export function createHttp({ env = {}, secrets = [], timeoutMs = 60_000, retryDe
     }
 
     async function once(method, url, { headers = {}, body, json, expect = 'json' }) {
+        // Whoever reads a 401 or 403 has to know whether a token was there to be refused, and whose.
+        const { hostname, searchParams } = new URL(url)
+        const signedIn = Boolean(headers.authorization || headers['x-api-token'] || searchParams.has('apiKey'))
         const where = `${method} ${redact(url).replace(/\?.*/, '')}`
         const init = {
             method,
@@ -66,7 +69,9 @@ export function createHttp({ env = {}, secrets = [], timeoutMs = 60_000, retryDe
             throw new HttpError('rejected', `${where}: rate limited`, 429, wait)
         }
         if (status >= 500 || status === 408) throw new HttpError('ambiguous', `${where}: HTTP ${status}`, status)
-        if (status >= 300) throw new HttpError('rejected', `${where}: HTTP ${status} ${redact(text).slice(0, 300)}`, status)
+        if (status >= 300) {
+            throw Object.assign(new HttpError('rejected', `${where}: HTTP ${status} ${redact(text).slice(0, 300)}`, status), { signedIn, host: hostname })
+        }
         if (expect === 'none') return undefined
         if (expect === 'text') return text
         try {

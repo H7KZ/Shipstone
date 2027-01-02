@@ -1,6 +1,6 @@
 // CurseForge upload API: https://support.curseforge.com/en/support/solutions/articles/9000197321
 // Bukkit plugins and mods live on different hosts with different game version types.
-import { labels, list, multipart, need, releaseType, versionsFrom } from './common.mjs'
+import { isUnclear, labels, list, multipart, need, releaseType, versionsFrom } from './common.mjs'
 
 const host = (ctx) => (ctx.config.platforms.curseforge.type === 'bukkit' ? 'https://dev.bukkit.org' : 'https://minecraft.curseforge.com')
 const auth = (ctx) => ({ 'x-api-token': need(ctx, 'CURSEFORGE_TOKEN') })
@@ -21,18 +21,27 @@ function wanted(ctx, artifact, gameVersions) {
 
 async function ids(ctx, wants) {
     const headers = auth(ctx)
-    const types = list(await ctx.http.request('GET', `${host(ctx)}/api/game/version-types`, { headers }), 'curseforge version types')
+    // Without the types a name that is in no list at all is still unknown for certain.
+    let types = []
+    let unread
+    try {
+        types = list(await ctx.http.request('GET', `${host(ctx)}/api/game/version-types`, { headers }), 'curseforge version types')
+    } catch (error) {
+        if (!isUnclear(error)) throw error
+        unread = error
+    }
     // The Bukkit type is missing from some answers; its id is fixed.
     if (!types.some((t) => t.slug === 'bukkit')) types.push({ id: 1, slug: 'bukkit' })
     const all = list(await ctx.http.request('GET', `${host(ctx)}/api/game/versions`, { headers }), 'curseforge versions')
     const missing = []
     const found = wants.map(({ name, type, from }) => {
         const allowed = new Set(types.filter((t) => type.test(t.slug)).map((t) => t.id))
-        const hit = all.find((v) => v.name === name && allowed.has(v.gameVersionTypeID))
+        const hit = all.find((v) => v.name === name && (unread || allowed.has(v.gameVersionTypeID)))
         if (!hit) missing.push(`${name} (${from})`)
         return hit?.id
     })
     if (missing.length) throw new Error(`curseforge does not know: ${missing.join(', ')}. Wait until it does, or change what is named`)
+    if (unread) throw unread
     return [...new Set(found)]
 }
 

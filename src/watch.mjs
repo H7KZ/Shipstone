@@ -83,8 +83,7 @@ async function provenFor(ctx, file, tag) {
     return out
 }
 
-async function claimOnStores(ctx, version, tag, previouslyTested) {
-    const latest = await github.gh(ctx).call('GET', '/releases/latest')
+async function claimOnStores(ctx, latest, version, tag, previouslyTested) {
     // The tests ran against one release; only that release's files may gain the version.
     if (latest.tag_name !== tag) return [`files not touched: the tests ran against ${tag}, the newest release is ${latest.tag_name}`]
     const state = github.readState(latest.body)
@@ -142,6 +141,10 @@ export async function record(ctx, { version, result, tag, paperBuild, runUrl, to
     const current = await github.gh(ctx).call('GET', `/contents/${file}?ref=${encodeURIComponent(base)}`)
     const data = JSON.parse(Buffer.from(current.content, 'base64').toString('utf8'))
     const previous = list(data.declared, file).slice()
+    // Everything is read before the commit: after it `detect` no longer offers the version, so a run that stopped in
+    // between would not be made up for.
+    const proven = [...previous, ...(await provenFor(ctx, file, tag))]
+    const latest = await github.gh(ctx).call('GET', '/releases/latest')
     const notes = []
     if (!previous.includes(version) || !data.tested?.[version]) {
         data.declared = [...new Set([...previous, version])].sort(compareVersions)
@@ -156,7 +159,7 @@ export async function record(ctx, { version, result, tag, paperBuild, runUrl, to
             notes.push(`merge the branch ${SIDE}${version} (${base} refused the commit)`)
         }
     }
-    notes.push(...(await claimOnStores(ctx, version, tag, [...previous, ...(await provenFor(ctx, file, tag))])))
+    notes.push(...(await claimOnStores(ctx, latest, version, tag, proven)))
     const ok = !notes.some((n) => n.includes('FAILED'))
     if (ok && !notes.some((n) => /by hand|merge the branch/.test(n))) await github.closeIssue(ctx, key)
     else await github.upsertIssue(ctx, key, `Minecraft ${version}: tests pass, finish the listing`, notes.map((n) => `- ${n}`).join('\n'))

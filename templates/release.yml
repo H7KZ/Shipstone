@@ -14,6 +14,10 @@ on:
         description: 'Send again after you checked the site, e.g. curseforge:plugin'
         required: false
         type: string
+      skip:
+        description: 'Leave stores out, e.g. "curseforge" while it does not know a new Minecraft version'
+        required: false
+        type: string
       fewer-versions:
         description: 'Type "allow" if this release is meant to list fewer Minecraft versions'
         required: false
@@ -165,6 +169,8 @@ jobs:
             SHA256SUMS
             --retry
             ${{ inputs.retry || 'none' }}
+            --skip
+            ${{ inputs.skip || 'none' }}
             --fewer-versions
             ${{ inputs.fewer-versions || 'refuse' }}
         env:
@@ -181,6 +187,8 @@ jobs:
           args: |
             --wait
             10
+            --skip
+            ${{ inputs.skip || 'none' }}
         env:
           MODRINTH_TOKEN: ${{ secrets.MODRINTH_TOKEN }}
           HANGAR_API_KEY: ${{ secrets.HANGAR_API_KEY }}

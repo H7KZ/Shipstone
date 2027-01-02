@@ -1,0 +1,18 @@
+{
+  "findings": [
+    { "id": "config-default", "level": "warning", "file": "src/main/java/demo/Homes.java", "line": 6, "subject": "cooldown", "message": "the code falls back to 10 but config.yml ships 5 for \"cooldown\"" },
+    { "id": "config-missing", "level": "error", "file": "src/main/java/demo/Homes.java", "line": 7, "subject": "teleport-sound", "message": "the code reads \"teleport-sound\" but config.yml does not have it" },
+    { "id": "config-type", "level": "error", "file": "src/main/resources/config.yml", "line": 1, "subject": "max-homes", "message": "\"max-homes\" is \"three\" but src/main/java/demo/Homes.java:5 reads a whole number" },
+    { "id": "config-unused", "level": "warning", "file": "src/main/resources/config.yml", "line": 3, "subject": "old-setting", "message": "\"old-setting\" is in config.yml but no code reads it" },
+    { "id": "doc-permission-unknown", "level": "error", "file": "docs/permissions.md", "line": 3, "subject": "homes.vip", "message": "the docs name the permission \"homes.vip\" which neither plugin.yml nor the code has" },
+    { "id": "lang-missing", "level": "warning", "file": "src/main/resources/lang/de.yml", "line": 1, "subject": "src/main/resources/lang/de.yml", "message": "lacks 1 of 2 messages of en: sounds-enabled", "items": ["sounds-enabled"] },
+    { "id": "lang-opposite", "level": "error", "file": "src/main/resources/lang/en.yml", "line": 2, "subject": "sounds-enabled", "message": "\"sounds-enabled\" says \"disabled\"" },
+    { "id": "lang-placeholder", "level": "error", "file": "src/main/resources/lang/de.yml", "line": 1, "subject": "welcome", "message": "\"welcome\" uses {spieler} which the en message does not have (it has {player})" },
+    { "id": "permission-undeclared", "level": "warning", "file": "src/main/java/demo/Homes.java", "line": 10, "subject": "homes.bypass", "message": "the code checks \"homes.bypass\" but plugin.yml does not declare it" }
+  ],
+  "notes": [
+    "Messages the code names but no language file has are seen only where the code lists its message keys in one file.",
+    "Settings removed since an older release were not checked: the repository has no tags."
+  ],
+  "stats": { "sources": 1, "configs": 1, "languages": 2, "docs": 1, "reads": { "total": 3, "tied": 3 } }
+}

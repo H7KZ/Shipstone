@@ -1,19 +1,24 @@
 // Modrinth API v2: https://docs.modrinth.com/api/
-import { labels, list, multipart, need, releaseType, unclear, versionsFrom } from './common.mjs'
+import { askAll, labels, list, multipart, need, releaseType, unclear, versionsFrom } from './common.mjs'
 
 const API = 'https://api.modrinth.com/v2'
 const auth = (ctx) => (ctx.env.MODRINTH_TOKEN ? { authorization: ctx.env.MODRINTH_TOKEN } : {})
 
-export async function project(ctx) {
+/** Something below the own project; "not there" always means the project itself. */
+async function ofProject(ctx, path = '') {
     const name = ctx.config.platforms.modrinth.project
-    const found = await ctx.http.find(`${API}/project/${name}`, { headers: auth(ctx) })
+    const found = await ctx.http.find(`${API}/project/${name}${path}`, { headers: auth(ctx) })
     if (!found) throw new Error(`modrinth has no project "${name}", or hides it from this token: correct platforms.modrinth.project`)
+    return found
+}
+
+export async function project(ctx) {
+    const found = await ofProject(ctx)
     if (!found.id) throw unclear('modrinth: the project answer has no id')
     return found
 }
 
-export const versions = async (ctx) =>
-    list(await ctx.http.request('GET', `${API}/project/${ctx.config.platforms.modrinth.project}/version`, { headers: auth(ctx) }), 'modrinth versions')
+export const versions = async (ctx) => list(await ofProject(ctx, '/version'), 'modrinth versions')
 
 export const modrinth = {
     id: 'modrinth',
@@ -23,20 +28,23 @@ export const modrinth = {
     supports: () => true,
 
     async preflight(ctx, artifact, gameVersions) {
-        const known = new Set(list(await ctx.http.request('GET', `${API}/tag/game_version`), 'modrinth game versions').map((v) => v.version))
-        const unknown = gameVersions.filter((v) => !known.has(v))
-        if (unknown.length) throw new Error(`modrinth does not know the Minecraft versions ${unknown.join(', ')}: wait until it does, or change ${versionsFrom(ctx, artifact)}`)
-        const loaders = new Set(list(await ctx.http.request('GET', `${API}/tag/loader`), 'modrinth loaders').map((l) => l.name))
-        const strange = artifact.loaders.filter((l) => !loaders.has(l))
-        if (strange.length) throw new Error(`modrinth does not know the loaders ${strange.join(', ')}: correct "loaders" of ${artifact.id}`)
-        const dependencies = []
-        for (const dependency of ctx.config.dependencies ?? []) {
-            if (!dependency.modrinth) continue
+        const versionsKnown = async () => {
+            const known = new Set(list(await ctx.http.request('GET', `${API}/tag/game_version`), 'modrinth game versions').map((v) => v.version))
+            const unknown = gameVersions.filter((v) => !known.has(v))
+            if (unknown.length) throw new Error(`modrinth does not know the Minecraft versions ${unknown.join(', ')}: wait until it does, or change ${versionsFrom(ctx, artifact)}`)
+        }
+        const loadersKnown = async () => {
+            const loaders = new Set(list(await ctx.http.request('GET', `${API}/tag/loader`), 'modrinth loaders').map((l) => l.name))
+            const strange = artifact.loaders.filter((l) => !loaders.has(l))
+            if (strange.length) throw new Error(`modrinth does not know the loaders ${strange.join(', ')}: correct "loaders" of ${artifact.id}`)
+        }
+        const needed = (ctx.config.dependencies ?? []).filter((d) => d.modrinth).map((dependency) => async () => {
             const found = await ctx.http.find(`${API}/project/${dependency.modrinth}`)
             if (!found) throw new Error(`modrinth has no project "${dependency.modrinth}": correct "dependencies"`)
-            dependencies.push({ project_id: found.id, dependency_type: dependency.required ? 'required' : 'optional' })
-        }
-        return { projectId: (await project(ctx)).id, gameVersions, dependencies }
+            return { project_id: found.id, dependency_type: dependency.required ? 'required' : 'optional' }
+        })
+        const [, , { id }, ...dependencies] = await askAll(versionsKnown, loadersKnown, () => project(ctx), ...needed)
+        return { projectId: id, gameVersions, dependencies }
     },
 
     /** Public reads ignore a bad token, so ask something only its owner may see. */

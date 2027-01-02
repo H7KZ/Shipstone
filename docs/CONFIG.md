@@ -10,7 +10,7 @@ Unknown top-level and platform keys are errors, and so is a store under `platfor
 | `version.files` | More `{file, pattern}` to bump. Every match of a pattern must equal the current version. |
 | `tag` | Git tag shape, default `v{version}`. |
 | `changelog` | Default `CHANGELOG.md`. |
-| `artifacts[]` | `id`, `path` (`{version}` allowed), `kind` (`plugin`, `fabric`, `neoforge`, `forge`), `loaders`; `environment` (`Server`, `Client`; mods on CurseForge), `gameVersions` (overrides the shared list). Empty for a project that only prepares releases. |
+| `artifacts[]` | `id`, `path` (`{version}` allowed), `kind` (`plugin`, `fabric`, `neoforge`, `forge`), `loaders`; `environment` (`Server`, `Client`; mods on CurseForge), `gameVersions` (overrides the shared list). Empty for a project that only prepares releases; `publish` then refuses if a store is configured. |
 | `requiredChecks` | Exact names of the jobs that must be green on the released commit, e.g. `["test", "e2e / e2e paper@26.3"]` (a called workflow's job is `caller / job`; no wildcards, list every matrix cell). Every job of that name in every run on the commit counts: one red or unfinished blocks until that run is re-run. Limit: a job another run has not created yet cannot block; a required job still needs a real success. Required in Actions (with `actions: read`); `[]` releases untested and says so. Outside Actions the same jobs are demanded for the checked-out commit, unless `--untested allow`. |
 | `releaseChecks[]` | Optional checkers that may stop a release, see [Release checks](#release-checks). |
 | `releaseChecksJob` | Name of the workflow job that runs them, default `release checks`. |
@@ -47,7 +47,7 @@ Off unless set. Each check is a program in your workflow; no shell is involved.
 | anything else, a timeout, a missing program or file | could not run: always blocks |
 
 - Presets also demand the checker's JSON report, and that it agrees with the exit code, so a crash that ends with 1
-  counts as "could not run", and so does a Configstone report that read no file. Everything in the report is shown. `jarstone`
+  counts as "could not run", and so does a Configstone report that does not say it read a file. Everything in the report is shown. `jarstone`
   checks every artifact of kind `plugin` and warns by default, because that checker calls itself early. `configstone`
   blocks by default.
 - A check of your own must print what it found to stdout: exit 1 with nothing there (a missing script, a

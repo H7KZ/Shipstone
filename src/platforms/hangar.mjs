@@ -1,5 +1,5 @@
 // Hangar public API v1: https://hangar.papermc.io/api-docs . The internal API is deliberately not used.
-import { PLUGIN_LOADERS, labels, list, multipart, need, releaseType, unclear, versionsFrom } from './common.mjs'
+import { PLUGIN_LOADERS, isUnclear, labels, list, multipart, need, releaseType, unclear, versionsFrom } from './common.mjs'
 
 export const API = 'https://hangar.papermc.io/api/v1'
 
@@ -11,7 +11,24 @@ export async function session(ctx) {
     return { authorization: answer.token }
 }
 
-const reading = async (ctx) => (ctx.env.HANGAR_API_KEY ? session(ctx) : {})
+/**
+ * Reads signed in when there is a key. When only the sign-in gives no answer, what everybody can see still counts;
+ * "nothing there" does not, because it may just be hidden.
+ */
+async function reading(ctx, ask) {
+    if (!ctx.env.HANGAR_API_KEY) return ask({})
+    let headers
+    try {
+        headers = await session(ctx)
+    } catch (error) {
+        if (!isUnclear(error)) throw error
+        const seen = await ask({}).catch(() => undefined)
+        if (!seen || seen.state === 'absent') throw error
+        return seen
+    }
+    return ask(headers)
+}
+
 const slug = (ctx) => ctx.config.platforms.hangar.project
 
 function platformOf(artifact) {
@@ -42,17 +59,16 @@ export const hangar = {
         await session(ctx)
     },
 
-    async claimed(ctx, artifact) {
-        const headers = await reading(ctx)
+    claimed: (ctx, artifact) => reading(ctx, async (headers) => {
         const newest = await ctx.http.find(`${API}/projects/${slug(ctx)}/latestrelease`, { headers: { ...headers, accept: '*/*' }, expect: 'text' })
         if (!newest?.trim() || newest.trim() === labels(ctx, artifact).number) return undefined
         const found = await ctx.http.find(`${API}/projects/${slug(ctx)}/versions/${encodeURIComponent(newest.trim())}`, { headers })
         return found?.platformDependencies?.[platformOf(artifact)]
-    },
+    }),
 
-    async find(ctx, artifact, plan, file) {
+    find: (ctx, artifact, plan, file) => reading(ctx, async (headers) => {
         const { number } = labels(ctx, artifact)
-        const headers = await reading(ctx)
+        const platform = platformOf(artifact)
         const found = await ctx.http.find(`${API}/projects/${slug(ctx)}/versions/${encodeURIComponent(number)}`, { headers })
         if (!found) {
             // A wrong project name also answers 404; make sure the project itself is there.
@@ -62,11 +78,11 @@ export const hangar = {
             return { state: 'absent' }
         }
         if (!found.name) throw unclear('hangar: the version answer has no name')
-        const download = found.downloads?.[plan.platform]
-        if (!download) return { state: 'conflict', reason: `version ${number} exists without a ${plan.platform} file` }
+        const download = found.downloads?.[platform]
+        if (!download) return { state: 'conflict', reason: `version ${number} exists without a ${platform} file` }
         if (download.fileInfo?.sha256Hash !== file.sha256) return { state: 'conflict', reason: `version ${number} already exists with a different file` }
-        return { state: 'present', id: found.name, gameVersions: found.platformDependencies?.[plan.platform] ?? [] }
-    },
+        return { state: 'present', id: found.name, gameVersions: found.platformDependencies?.[platform] ?? [] }
+    }),
 
     request(ctx, artifact, plan, file) {
         const { number } = labels(ctx, artifact)

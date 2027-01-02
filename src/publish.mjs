@@ -14,7 +14,7 @@ import * as github from './github.mjs'
 import { runReleaseChecks } from './releasechecks.mjs'
 import { checkJar } from './jar.mjs'
 import { manualIssue } from './manual.mjs'
-import { labels, releaseType } from './platforms/common.mjs'
+import { isUnclear, labels, releaseType } from './platforms/common.mjs'
 
 export const SETTLE_MS = 10 * 60_000
 
@@ -41,7 +41,7 @@ export function checkNames(ctx, { only, skip, retry }) {
     const uploads = configured.flatMap((s) => ctx.config.artifacts.filter((a) => s.supports(ctx, a)).map((a) => `${s.id}:${a.id}`))
     for (const [flag, names, known] of [
         ['--only', only, configured.map((s) => s.id)],
-        ['--skip', skip, STORES.map((s) => s.id)],
+        ['--skip', skip, ['none', ...STORES.map((s) => s.id)]],
         ['--retry', retry, ['none', ...configured.map((s) => s.id), ...uploads]],
     ]) {
         if (!names) continue
@@ -49,15 +49,19 @@ export function checkNames(ctx, { only, skip, retry }) {
         if (wrong !== undefined) throw new Error(`${flag}: unknown name "${wrong}"; here it takes ${known.join(', ') || 'nothing'}`)
         if (!names.length) throw new Error(`${flag} names nothing; here it takes ${known.join(', ') || 'nothing'}`)
     }
+    if (only?.every((name) => skip?.includes(name))) throw new Error('--only and --skip leave no store')
 }
 
-/** The exact requests a release would send. Reads only. */
+/** The exact requests a release would send. Reads only. What a store holds already is asked by `publish` alone. */
 export async function plan(ctx, options = {}) {
     if (!ctx.changelog) throw new Error(`the changelog has no section for ${ctx.version}`)
     const out = []
     for (const { artifact, file } of loadArtifacts(ctx, options)) {
+        for (const { key, why } of leftOut(ctx, artifact, options)) out.push({ platform: key.split(':')[0], artifact: artifact.id, leftOut: why })
         for (const store of storesFor(ctx, artifact, options)) {
             const entry = { platform: store.id, artifact: artifact.id }
+            // The other stores show their versions to everybody.
+            if (store.id === 'curseforge' && !ctx.env[store.token]) entry.notChecked = `whether it knows the versions: ${store.token} is not set`
             try {
                 const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
                 const request = store.request(ctx, artifact, prepared, file)
@@ -199,61 +203,91 @@ async function openState(ctx, artifacts) {
     return { data, save, url: release.html_url }
 }
 
+/** What the previous release of this tool listed in that store. */
+async function listedBefore(ctx, store, artifact) {
+    if (!ctx.config.platforms.github) return undefined
+    const previous = (await github.releases(ctx)).find((r) => !r.draft && r.tag_name !== ctx.tag && github.readState(r.body))
+    return github.readState(previous?.body)?.entries[`${store.id}:${artifact.id}`]?.gameVersions
+}
+
 /** Refuses a release that would drop a Minecraft version the listing claims today. */
-async function keepsVersions(ctx, store, artifact, prepared, options) {
+async function keepsVersions(ctx, store, artifact, gameVersions, options) {
     // An artifact with its own "gameVersions" is a list somebody wrote for that file alone.
     if (artifact.gameVersions || options.fewerVersions) return
-    const live = await store.claimed?.(ctx, artifact)
-    let recorded
-    if (ctx.config.platforms.github) {
-        const releases = await github.releases(ctx)
-        const previous = releases.find((r) => !r.draft && r.tag_name !== ctx.tag && github.readState(r.body))
-        recorded = github.readState(previous?.body)?.entries[`${store.id}:${artifact.id}`]?.gameVersions
+    const listed = []
+    let unread
+    for (const read of [() => store.claimed?.(ctx, artifact), () => listedBefore(ctx, store, artifact)]) {
+        try {
+            listed.push(...((await read()) ?? []))
+        } catch (error) {
+            if (!isUnclear(error)) throw error
+            unread = error
+        }
     }
-    const lost = [...new Set([...(live ?? []), ...(recorded ?? [])])].filter((v) => !prepared.gameVersions.includes(v))
+    const lost = [...new Set(listed)].filter((v) => !gameVersions.includes(v))
     if (lost.length) {
-        throw Object.assign(new Error(`${store.id} lists Minecraft ${lost.join(', ')} today and this release would not. ` +
-            'Add them to the supported versions, or publish with --fewer-versions allow if that is meant'), { lost })
+        throw new Error(`${store.id} lists Minecraft ${lost.join(', ')} today and this release would not. ` +
+            'Add them to the supported versions, or publish with --fewer-versions allow if that is meant')
     }
+    if (unread) throw unread
+}
+
+/** One certain refusal, in words that say whose it is. */
+function refusal(ctx, store, error) {
+    const message = ctx.http.redact(error.message)
+    if (error.signedIn && (error.status === 401 || error.status === 403)) {
+        return `${error.host === 'api.github.com' ? 'GITHUB_TOKEN' : store.token} was refused: ${message}`
+    }
+    return message.startsWith(store.id) ? message : `${store.id}: ${message}`
 }
 
 /**
  * All stores at once, before the release exists: a refusal that is certain must not leave half a release behind.
- * Only a store that gives no clear answer now (down, rate limited) concerns itself alone: its turn comes later.
+ * Only a store that gives no clear answer now (down, rate limited) concerns itself alone: its turn comes later. Every
+ * question is asked on its own, because one endpoint that is down must not hide what another says for certain.
  */
 async function checkStores(ctx, artifacts, options) {
     const release = ctx.config.platforms.github ? await github.findRelease(ctx, ctx.tag) : undefined
-    const sent = (release ? github.readState(release.body) : await recordedState(ctx))?.entries ?? {}
+    const sent = (ctx.config.platforms.github ? github.readState(release?.body) : await recordedState(ctx))?.entries ?? {}
     // The stores are asked about the file that was released first, not about a rebuild of it. Copies, because
     // `openState` has yet to judge that file. A draft of another commit is built again, so its file does not count.
     const stale = release?.draft && release.target_commitish !== ctx.commit
     const asked = stale ? artifacts : await releasedFiles(ctx, artifacts.map((item) => ({ ...item })))
     const refused = []
+    let trouble = false
     for (const { artifact, file } of asked) {
+        const gameVersions = gameVersionsOf(ctx, artifact)
         for (const store of storesFor(ctx, artifact, options)) {
             if (sent[`${store.id}:${artifact.id}`]?.status === 'done') continue
             if (!ctx.env[store.token]) {
                 refused.push(`${store.token} is not set`)
                 continue
             }
-            try {
-                await store.authorize?.(ctx)
-                const prepared = await store.preflight(ctx, artifact, gameVersionsOf(ctx, artifact))
-                await keepsVersions(ctx, store, artifact, prepared, options)
-                const found = await store.find(ctx, artifact, prepared, file)
-                if (found.state === 'conflict') throw new Error(`${found.reason}: release a new version, or delete that one in the store`)
-            } catch (error) {
-                if (error.kind === 'ambiguous' || error.status === 429) continue
-                const message = ctx.http.redact(error.message)
-                if (error.status === 401 || error.status === 403) refused.push(`${store.token} was refused: ${message}`)
-                else refused.push(message.startsWith(store.id) ? message : `${store.id}: ${message}`)
+            for (const question of [
+                () => store.authorize?.(ctx),
+                () => store.preflight(ctx, artifact, gameVersions),
+                () => keepsVersions(ctx, store, artifact, gameVersions, options),
+                async () => {
+                    const found = await store.find(ctx, artifact, undefined, file)
+                    if (found.state === 'conflict') throw new Error(`${found.reason}: release a new version, or delete that one in the store`)
+                },
+            ]) {
+                try {
+                    await question()
+                } catch (error) {
+                    if (isUnclear(error)) continue
+                    refused.push(refusal(ctx, store, error))
+                    trouble ||= Boolean(error.status)
+                }
             }
         }
     }
     if (!refused.length) return
     const begun = (release && !release.draft) || Object.values(sent).some((entry) => entry.status === 'done')
     throw new Error(`nothing ${begun ? 'more ' : ''}was published: ${[...new Set(refused)].join('; ')}. ` +
-        'Correct that and run again, or leave a store out with --skip')
+        'Correct that and run again, or leave a store out with --skip' +
+        // A maintenance page looks like this too, and nobody can tell the two apart.
+        (trouble ? '. An HTTP answer like this can also come from a store in trouble: then there is nothing to correct, run again later' : ''))
 }
 
 async function send(ctx, store, item, state, options) {
@@ -289,7 +323,7 @@ async function send(ctx, store, item, state, options) {
         }
     }
 
-    await keepsVersions(ctx, store, artifact, prepared, options)
+    await keepsVersions(ctx, store, artifact, prepared.gameVersions, options)
 
     for (let attempt = 1; ; attempt++) {
         state.data.entries[key] = { status: 'sending', at: Date.now(), ...(forced && run ? { run } : {}) }

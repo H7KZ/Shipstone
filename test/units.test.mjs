@@ -98,9 +98,21 @@ test('a run started by hand on another branch neither publishes nor records', ()
     assert.ok(release.gate.includes(`\n    if: ${MAIN}`))
     assert.match(release.build, /needs: gate\n    if: needs\.gate\.outputs\.release == 'true'/)
     assert.match(release.publish, /needs\.build\.result == 'success'/)
-    const versions = jobs('../templates/versions.yml')
-    assert.ok(versions.record.includes(MAIN))
-    assert.ok(jobs('../templates/weekly.yml').sync.includes(MAIN))
+    for (const job of [release.gate, jobs('../templates/versions.yml').record, jobs('../templates/weekly.yml').sync]) {
+        // Joined with "and" to everything else, so nothing can get around it.
+        const condition = /\n    if: (?:\$\{\{ )?(.+?)(?: \}\})?(?: #.*)?\n/.exec(job)[1]
+        assert.ok(condition.split(' && ').includes(MAIN), condition)
+        assert.doesNotMatch(condition, /\|\|/)
+    }
+})
+
+test('a store can be left out from the page that starts the release, in publish and in verify', () => {
+    assert.match(text('../templates/release.yml').split('\njobs:\n')[0], /\n      skip:\n/)
+    const steps = jobs('../templates/release.yml').publish.split(/\n      - /)
+    for (const command of ['publish', 'verify']) {
+        const step = steps.find((s) => s.includes(`command: ${command}\n`))
+        assert.match(step, /--skip\n            \$\{\{ inputs\.skip \|\| 'none' \}\}\n/, command)
+    }
 })
 
 test('no checkout in a template or workflow leaves a credential behind', () => {

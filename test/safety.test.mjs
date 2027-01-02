@@ -59,6 +59,57 @@ for (const [name, kind] of [['is rate limited', '429'], ['answers nonsense', 'od
     })
 }
 
+// One endpoint that is down must not hide what the others say for certain.
+const partly = {
+    'Hangar cannot sign in and does not know a version': [/authenticate/, (w) => w.store.unknown['hangar.papermc.io'] = ['26.4'], /hangar does not know .*26\.4/],
+    'Hangar cannot sign in and has this version with another file': [/authenticate/, certain['Hangar has this version with another file'][0], /hangar: version 1\.2\.0 already exists/],
+    'Hangar cannot sign in and lists more versions today': [/authenticate/, (w) => w.store.hangar.versions.set('1.1.0', { name: '1.1.0', platformDependencies: { PAPER: ['26.2'] }, downloads: {} }), /hangar lists Minecraft 26\.2/],
+    'Modrinth has no version list now and lacks a loader': [/tag\/game_version/, (w) => w.store.unknown['api.modrinth.com'] = ['folia'], /modrinth does not know the loaders folia/],
+    'Modrinth has no version list now and a conflict': [/tag\/game_version/, (w) => w.store.modrinth.versions.push(other), /modrinth: version 1\.2\.0 already exists/],
+    'CurseForge has no version types now and does not know a version': [/version-types/, (w) => w.store.unknown['dev.bukkit.org'] = ['26.4'], /curseforge does not know: 26\.4/],
+    'CurseForge has no version types now and a conflict': [/version-types/, certain['CurseForge has this file with another content'][0], /curseforge: MyPlugin-1\.2\.0\.jar already exists/],
+}
+for (const [name, [down, arrange, says]] of Object.entries(partly)) {
+    test(`nothing at all is published when ${name}`, async (t) => {
+        const w = await setup(t, { files: VERSIONS('26.3', '26.4') })
+        arrange(w)
+        w.mock.fault(down, '500-before', 999)
+        await assert.rejects(w.cli(['publish']), says)
+        assert.equal(w.store.github.releases.length, 0)
+        assert.deepEqual([w.mock.uploads('modrinth'), w.mock.uploads('hangar'), w.mock.uploads('curseforge')], [[], [], []])
+    })
+}
+
+test('a project only its owner sees is not called missing while the sign-in is down', async (t) => {
+    const w = await setup(t)
+    w.store.missing.add('/api/v1/projects/MyPlugin')
+    w.mock.fault(/authenticate/, '500-before', 999)
+    assert.equal((await w.cli(['publish'])).code, 1)
+    assert.deepEqual(stored(w.store), { modrinth: 1, hangar: 0, curseforge: 1 })
+})
+
+for (const status of [302, 400, 403, 404]) {
+    test(`HTTP ${status} stops everything, blames no token that was not sent, and says a rerun can help`, async (t) => {
+        const w = await setup(t)
+        w.mock.fault(/api\.curseforge\.com/, status, 99)
+        await assert.rejects(w.cli(['publish']), (error) => {
+            assert.match(error.message, new RegExp(`^nothing was published: curseforge: GET \\S+ HTTP ${status}`))
+            assert.match(error.message, /store in trouble.*run again later/)
+            assert.doesNotMatch(error.message, /CURSEFORGE_TOKEN/)
+            return true
+        })
+        assert.equal(w.store.github.releases.length, 0)
+    })
+}
+
+test('a refusal of GitHub is not blamed on the token of a store', async (t) => {
+    const w = await setup(t)
+    w.mock.fault(/GET api\.github\.com\/repos\/o\/r\/releases$/, 'pass', 2)
+    // Twice to look for this release; the third is about what the previous one listed.
+    w.mock.fault(/GET api\.github\.com\/repos\/o\/r\/releases$/, 403, 99)
+    await assert.rejects(w.cli(['publish']), (error) => /GITHUB_TOKEN was refused/.test(error.message) && !/MODRINTH_TOKEN/.test(error.message))
+})
+
 test('a rebuilt jar is no conflict with the file that was released', async (t) => {
     const w = await setup(t)
     assert.equal((await w.cli(['publish', '--skip', 'hangar,curseforge'])).code, 0)
@@ -128,6 +179,39 @@ test('a store that is not configured cannot be the only one', async (t) => {
     await assert.rejects(w.cli(['publish', '--only', 'hangar']), /--only: unknown name "hangar"/)
     // Leaving out what is not there, and the template's "--retry none", change nothing.
     assert.equal((await w.cli(['publish', '--skip', 'hangar', '--retry', 'none'])).code, 0)
+})
+
+test('"--skip none" skips nothing, for publish and verify', async (t) => {
+    const w = await setup(t)
+    for (const command of ['publish', 'verify']) {
+        const run = await w.cli([command, '--skip', 'none'])
+        assert.equal(run.code, 0, run.text)
+    }
+    assert.deepEqual(stored(w.store), { modrinth: 1, hangar: 1, curseforge: 1 })
+})
+
+test('--only and --skip that leave no store are refused', async (t) => {
+    const w = await setup(t)
+    await assert.rejects(w.cli(['publish', '--only', 'modrinth', '--skip', 'modrinth']), /--only and --skip leave no store/)
+    assert.equal(w.mock.requests.length, 0)
+})
+
+test('a project without artifacts may name a store, but has nothing to publish there', async (t) => {
+    const w = await setup(t, { config: { artifacts: [] } })
+    assert.equal((await w.cli(['status'])).code, 0)
+    for (const command of ['publish', 'verify']) await assert.rejects(w.cli([command]), /"artifacts" is empty/)
+    assert.equal(w.store.github.releases.length, 0)
+})
+
+test('plan names what it leaves out and what it could not look up', async (t) => {
+    const w = await setup(t, { config: { artifacts: [...CONFIG.artifacts, mod] }, files: MOD_JAR })
+    const run = await w.cli(['plan', '--skip', 'modrinth'], { extraEnv: { CURSEFORGE_TOKEN: '' } })
+    const rows = JSON.parse(run.text)
+    const of = (platform, artifact) => rows.find((r) => r.platform === platform && r.artifact === artifact)
+    assert.match(of('modrinth', 'plugin').leftOut, /--only or --skip/)
+    assert.match(of('hangar', 'fabric').leftOut, /takes no fabric/)
+    assert.match(of('curseforge', 'plugin').notChecked, /CURSEFORGE_TOKEN is not set/)
+    assert.equal(of('hangar', 'plugin').notChecked, undefined)
 })
 
 test('whatever is left out is said', async (t) => {
@@ -239,6 +323,27 @@ test('what an older Shipstone noted in the release still counts', async (t) => {
     assert.deepEqual(w.store.curseforge.updates.at(-1).gameVersions.sort(), [1006, 1007, 1008])
 })
 
+test('a version proven for another release is not claimed for this one', async (t) => {
+    const tested = { '26.2': { release: 'v1.1.0' }, '26.1': { release: 'v1.2.0' } }
+    const w = await setup(t, { files: { 'supported-versions.json': JSON.stringify({ declared: ['26.3'], tested }) } })
+    assert.equal((await w.cli(['publish'])).code, 0)
+    await w.cli(record('26.4'))
+    // 26.1, 26.3 and 26.4, not 26.2.
+    assert.deepEqual(w.store.curseforge.updates.at(-1).gameVersions.sort(), [1004, 1006, 1007])
+})
+
+for (const [what, read] of [['the side branches', /matching-refs/], ['the newest release', /releases\/latest/]]) {
+    test(`record that cannot read ${what} commits nothing, so the next night does it all`, async (t) => {
+        const w = await setup(t)
+        assert.equal((await w.cli(['publish'])).code, 0)
+        w.mock.fault(read, '500-before', 3)
+        await assert.rejects(w.cli(record('26.4')), /HTTP 500/)
+        assert.equal(w.store.github.head, 'c0')
+        assert.equal((await w.cli(record('26.4'))).code, 0)
+        assert.deepEqual(w.store.modrinth.versions[0].game_versions, ['26.3', '26.4'])
+    })
+}
+
 /** Runs publish with the process "dying" at its n-th write: that one and everything after it get no answer. */
 async function dying(w, t, n, reaches) {
     const original = globalThis.fetch
@@ -315,6 +420,30 @@ for (const [name, arrange, says] of [
         assert.deepEqual(stored(w.store), none)
     })
 }
+
+/** Git as it will be in an hour. */
+function later(w, ...args) {
+    process.env.GIT_COMMITTER_DATE = `${Math.floor(Date.now() / 1000) + 3600} +0000`
+    try {
+        w.git(...args)
+    } finally {
+        delete process.env.GIT_COMMITTER_DATE
+    }
+}
+
+test('a jar built before the newest commit is refused, also when the clone is older than the jar', async (t) => {
+    const w = await setup(t, LOCAL)
+    later(w, 'commit', '-q', '--allow-empty', '-m', 'fix: after the build')
+    await assert.rejects(w.cli(['publish']), /MyPlugin-1\.2\.0\.jar is older.*build it again/)
+    assert.equal(w.store.github.releases.length, 0)
+})
+
+test('another branch on the same commit does not make the jar old', async (t) => {
+    const w = await setup(t, LOCAL)
+    later(w, 'switch', '-q', '-c', 'other')
+    const run = await w.cli(['publish'])
+    assert.equal(run.code, 0, run.text)
+})
 
 test('a publish outside a git repository is refused when it would make a tag', async (t) => {
     const w = await setup(t)

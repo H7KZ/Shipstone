@@ -16,7 +16,8 @@ const CI = { GITHUB_ACTIONS: 'true', GITHUB_SHA: SHA, GITHUB_RUN_ID: '10' }
 // Stand-ins for checkers: one file that ends the way its arguments say, and prints what it was given.
 const FAKE = `const [code, out] = [process.argv.find((a) => a.startsWith('--exit=')), process.argv.includes('--report')]
 const finding = process.argv.includes('--finding') ? [{ level: 'warning', id: 'x', file: 'a.yml', line: 3, message: 'odd ::set-env' }] : []
-if (out) console.log(JSON.stringify({ findings: finding }))
+const stats = { sources: 1, configs: 1, languages: 0, docs: 0, reads: { total: 1, tied: 1 } }
+if (out) console.log(JSON.stringify({ findings: finding, stats }))
 if (!out) console.log('::set-output name=x::y')
 console.error('tokens seen: ' + Object.keys(process.env).filter((k) => /TOKEN|_KEY|WEBHOOK/.test(k)).length)
 process.exit(Number(code?.slice(7) ?? 0))
@@ -159,10 +160,33 @@ test('what Jarstone found is shown, also when it did not fail the run', () => {
     assert.deepEqual(PRESETS.jarstone.describe(JSON.stringify(report)), ['UNSURE method A.b on paper:26.3: gone'])
 })
 
+// What the real program printed for its own sample folder.
+const REAL = JSON.parse(readFileSync(new URL('./specs/configstone-report.json', import.meta.url), 'utf8'))
+
+test('the report of the real Configstone is understood', () => {
+    assert.equal(answers('configstone', 1, REAL), true)
+    assert.equal(answers('configstone', 0, { ...REAL, findings: [] }), true)
+    assert.match(PRESETS.configstone.describe(JSON.stringify(REAL))[1], /^error config-missing src\/main\/java\/demo\/Homes\.java:7 /)
+})
+
 test('Configstone that read no file has checked nothing', () => {
-    const stats = { sources: 0, configs: 0, languages: 0, docs: 0 }
-    assert.equal(answers('configstone', 0, { findings: [], stats }), false)
-    assert.equal(answers('configstone', 0, { findings: [], stats: { ...stats, configs: 1 } }), true)
+    const clean = (stats) => answers('configstone', 0, { ...REAL, findings: [], stats })
+    const zero = { sources: 0, configs: 0, languages: 0, docs: 0, reads: { total: 0, tied: 0 } }
+    assert.equal(clean(zero), false)
+    assert.equal(clean({ ...zero, reads: 0 }), false)
+    assert.equal(clean({ ...zero, sources: { total: 0, skipped: 0 } }), false)
+    assert.equal(clean({ ...zero, configs: 1 }), true)
+    assert.equal(clean({ ...zero, configs: 1, reads: 3 }), true)
+    assert.equal(clean({ ...zero, sources: { total: 2, skipped: 0 } }), true)
+})
+
+test('counts of Configstone that nobody understands are no answer', () => {
+    const clean = (stats) => answers('configstone', 0, { ...REAL, findings: [], stats })
+    const { sources, ...without } = REAL.stats
+    for (const odd of [undefined, null, 5, [], without, { ...REAL.stats, sources: '1' }, { ...REAL.stats, reads: null }, { ...REAL.stats, reads: [3] },
+        { ...REAL.stats, reads: {} }, { ...REAL.stats, reads: { total: 'x' } }, { ...REAL.stats, docs: -1 }, { ...REAL.stats, more: true }]) {
+        assert.equal(clean(odd), false, JSON.stringify(odd))
+    }
 })
 
 test('a named variable is dropped only for a secret, and that is said', async (t) => {

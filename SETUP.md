@@ -31,7 +31,8 @@ so that only jobs of that environment see it.
 If a site's menu has moved, its help page is the authority; the rights to give stay the same. Note the expiry dates:
 a missing, wrong or expired token stops the release before
 anything is published. A token that lacks a right shows only at upload, when other stores may already be published:
-fix the token and run the release again.
+fix the token and run the release again. The same goes for a wrong CurseForge `projectId` or dependency slug, which no
+question before the upload can show.
 
 Remove store tokens that were saved as plain **repository** secrets once the environment holds them.
 

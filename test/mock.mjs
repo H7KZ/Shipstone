@@ -306,7 +306,8 @@ export async function startMock() {
                 res.writeHead(status, { 'content-type': binary ? 'application/octet-stream' : 'application/json', ...extra })
                 res.end(value === undefined ? undefined : binary || typeof value === 'string' ? value : JSON.stringify(value))
             }
-            // Faults that keep the server from acting.
+            // Faults that keep the server from acting. A number is that HTTP status.
+            if (typeof fault?.kind === 'number') return send(fault.kind, { message: 'fault' })
             if (fault?.kind === 'lost-before') return res.socket.destroy()
             if (fault?.kind === '500-before') return send(500, {})
             if (fault?.kind === '429') return send(429, {}, { 'retry-after': '0' })
