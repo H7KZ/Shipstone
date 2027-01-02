@@ -50,7 +50,8 @@ tests are green on it. No dependencies, Node 22 or newer.
 3. Before the GitHub release exists, every store is asked whether it would take the files: an unknown Minecraft version,
    a wrong token or a version that is already there stops the whole release and says what to change. A store that is
    only down does not hold the others back. If a store does not know a new Minecraft version yet, start the workflow by
-   hand with `skip: curseforge` (or `--skip`); the next push tries the store that is missing again.
+   hand with `skip: curseforge` (or `--skip`); the next push tries the store that is missing again,
+   and is red until it takes the file.
 4. If anything stops half way, run it again. Each store is asked first; an upload whose answer was lost is never sent
    again blindly. CurseForge hides files under review, so there you are asked to look, then run with
    `retry: curseforge:<artifact id>`. A retry counts once per workflow run.
@@ -61,6 +62,7 @@ tests are green on it. No dependencies, Node 22 or newer.
 **From your own computer:** `publish` tags the commit you have checked out. So everything must be committed and pushed, the
 jar built after that, and the `requiredChecks` green on that commit. `--untested allow` leaves the checks out. What it cannot
 see: a jar built with changes you took back afterwards. Build last, or let the build write checksums and pass `--expect`.
+Never start both, a local `publish` and one in Actions: side by side they could send CurseForge the same file twice.
 
 **`verify`** is green only for what a store confirmed. CurseForge cannot be asked about mods: that line says
 "not checked" and the command fails unless you pass `--unchecked allow`. Files waiting for moderation are fine.

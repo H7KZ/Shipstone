@@ -16,7 +16,8 @@ import { detect, record } from './watch.mjs'
 export const HELP = `${NAME} ${VERSION} - one release for every Minecraft store
 
   status                      is there a release to make?
-  plan                        the exact requests a release would send (writes nothing)
+  plan                        the exact requests a release would send (writes nothing); it does not ask
+                              whether a store has this version already or would list fewer, "publish" does
   checks                      run "releaseChecks"; fails when one blocks or could not run (writes nothing)
   publish [--expect SHA256SUMS] [--only a,b] [--skip a,b] [--retry store:artifact] [--fewer-versions allow] [--checks-wait MINUTES] [--untested allow]
                               only once "requiredChecks" are green on the commit; outside Actions --untested skips them

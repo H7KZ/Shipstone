@@ -1,6 +1,6 @@
 // Plants one bug at a time in a copy of the code and demands that the tests turn red. `node scripts/mutations.mjs`
 import { spawnSync } from 'node:child_process'
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { cpSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -59,7 +59,7 @@ MUTATIONS.push(
     ['only the current run is read', 'src/gate.mjs', 'for (const job of run.jobs.filter((j) => j.name === name)) {', 'for (const job of run.jobs.filter((j) => current(run) && j.name === name)) {'],
     ['only the first page is read', 'src/gate.mjs', 'if (!found.length || all.length >= answer.total_count) return all', 'return all'],
     ['wildcards are accepted', 'src/config.mjs', "c && !c.includes('*')", 'c'],
-    ['a refused token is ignored', 'src/publish.mjs', 'if (isUnclear(error)) continue', 'if (isUnclear(error) || error.status) continue'],
+    ['a refused token is ignored', 'src/publish.mjs', 'if (isUnclear(error)) {', 'if (isUnclear(error) || error.status) {'],
     ['a missing token is ignored', 'src/publish.mjs', 'refused.push(`${store.token} is not set`)\n', '\n'],
     ['Modrinth is not asked about the token', 'src/platforms/modrinth.mjs', 'await ctx.http.request(\'GET\', `${API}/user`, { headers: auth(ctx) })', ''],
     ['Hangar is not asked about the key', 'src/platforms/hangar.mjs', 'async authorize(ctx) {\n        await session(ctx)', 'async authorize(ctx) {'],
@@ -68,8 +68,8 @@ MUTATIONS.push(
 )
 
 MUTATIONS.push(
-    ['a refusal without an HTTP status is taken for a store that is down', 'src/publish.mjs', 'if (isUnclear(error)) continue', 'if (!error.status) continue'],
-    ['a store that is down stops the others', 'src/publish.mjs', 'if (isUnclear(error)) continue', ''],
+    ['a refusal without an HTTP status is taken for a store that is down', 'src/publish.mjs', 'if (isUnclear(error)) {', 'if (!error.status) {'],
+    ['a store that is down stops the others', 'src/publish.mjs', 'if (isUnclear(error)) {', 'if (false) {'],
     ['a conflict is found only after the release', 'src/publish.mjs', "if (found.state === 'conflict') throw new Error(`", "if (false) throw new Error(`"],
     ['the stores are asked about the rebuilt file', 'src/publish.mjs', 'const asked = stale ? artifacts : ', 'const asked = true ? artifacts : '],
     ['the released file is judged before its signature', 'src/publish.mjs', 'artifacts.map((item) => ({ ...item }))', 'artifacts'],
@@ -82,7 +82,10 @@ MUTATIONS.push(
     ['a local release does not look at changed files', 'src/commit.mjs', 'if (changed.length) {', 'if (false) {'],
     ['a local release takes an old jar', 'src/commit.mjs', 'mtimeMs / 1000) < since', 'mtimeMs / 1000) < 0'],
     ['a commit GitHub lacks is tagged', 'src/commit.mjs', 'if (!(await gh(ctx).find(`/git/commits/${sha}`))) {', 'if (false) {'],
-    ['one question without an answer hides the others', 'src/publish.mjs', 'if (isUnclear(error)) continue', 'if (isUnclear(error)) break'],
+    ['one question without an answer hides the others', 'src/publish.mjs', 'unclear ??= error\n                continue', 'unclear ??= error\n                break'],
+    ['a store that never answers has no limit', 'src/publish.mjs', 'ctx.http.until(Date.now() + askMs, askMs / 4)', 'ctx.http'],
+    ['one question may use up the time of all', 'src/publish.mjs', 'askMs / 4)', 'askMs)'],
+    ['record commits before it has told anybody', 'src/watch.mjs', '    await tell()\n    if (', '    if ('],
     ['one list without an answer hides the others', 'src/platforms/common.mjs', 'failed.find((error) => !isUnclear(error)) ?? failed[0]', 'failed[0]'],
     ['a hidden project is called missing', 'src/platforms/hangar.mjs', 'ask({}).catch(() => undefined)', 'ask({})'],
     ['the first checkout of a clone counts for every commit', 'src/commit.mjs', 'if (commit !== sha) break', 'if (!commit) break'],
@@ -93,6 +96,22 @@ MUTATIONS.push(
 )
 
 const root = fileURLToPath(new URL('..', import.meta.url))
+// One file at a time, the slow ones last, and no further than the first red test: that is all a planted bug has to show.
+const SLOW = ['publish', 'releasechecks', 'safety'].map((name) => `${name}.test.mjs`)
+const FILES = readdirSync(join(root, 'test')).filter((name) => name.endsWith('.test.mjs')).sort((a, b) => SLOW.indexOf(a) - SLOW.indexOf(b))
+
+/** The first test that turns red, or undefined. */
+function firstRed(cwd) {
+    for (const file of FILES) {
+        const run = spawnSync(process.execPath, ['--test', '--test-timeout=120000', join('test', file)], { cwd, encoding: 'utf8', timeout: 900_000 })
+        if (run.status === 0) continue
+        // Stopped from outside: a slow machine looks the same, so it proves nothing.
+        if (run.status === null) return { stopped: file }
+        return { file, name: /^✖ (.+?) \(\d/m.exec(run.stdout)?.[1] ?? 'crash' }
+    }
+    return undefined
+}
+
 let survived = 0
 for (const [name, file, find, replace] of MUTATIONS) {
     const copy = mkdtempSync(join(tmpdir(), 'mutant-'))
@@ -105,10 +124,9 @@ for (const [name, file, find, replace] of MUTATIONS) {
         survived++
     } else {
         writeFileSync(join(copy, file), source.replace(find, () => replace))
-        const run = spawnSync(process.execPath, ['--test', 'test/*.test.mjs'], { cwd: copy, encoding: 'utf8', timeout: 300_000 })
-        const failing = [...new Set([...(run.stdout ?? '').matchAll(/^✖ (.+?) \(\d/gm)].map((m) => m[1]))]
-        if (run.status === 0) survived++
-        console.log(run.status === 0 ? `SURVIVED  ${name}` : `red       ${name} <- ${failing.length} tests, e.g. "${failing[0] ?? 'crash'}"`)
+        const red = firstRed(copy)
+        if (!red?.name) survived++
+        console.log(!red ? `SURVIVED  ${name}` : red.stopped ? `STOPPED   ${name}: ${red.stopped} took too long` : `red       ${name} <- "${red.name}" (${red.file})`)
     }
     rmSync(copy, { recursive: true, force: true })
 }

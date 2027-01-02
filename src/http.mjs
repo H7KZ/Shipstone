@@ -39,16 +39,18 @@ export function createHttp({ env = {}, secrets = [], timeoutMs = 60_000, retryDe
         return mock ? `${mock}/${parsed.host}${parsed.pathname}${parsed.search}` : parsed.href
     }
 
-    async function once(method, url, { headers = {}, body, json, expect = 'json' }) {
+    async function once(method, url, { headers = {}, body, json, expect = 'json', deadline = Infinity }) {
         // Whoever reads a 401 or 403 has to know whether a token was there to be refused, and whose.
         const { hostname, searchParams } = new URL(url)
         const signedIn = Boolean(headers.authorization || headers['x-api-token'] || searchParams.has('apiKey'))
         const where = `${method} ${redact(url).replace(/\?.*/, '')}`
+        const left = Math.min(timeoutMs, deadline - Date.now())
+        if (left <= 0) throw new HttpError('ambiguous', `${where}: no answer in the time given`)
         const init = {
             method,
             headers: { 'user-agent': USER_AGENT, accept: expect === 'text' ? '*/*' : 'application/json', ...headers },
             redirect: 'manual',
-            signal: AbortSignal.timeout(timeoutMs),
+            signal: AbortSignal.timeout(Math.ceil(left)),
         }
         if (json !== undefined) {
             init.headers['content-type'] = 'application/json'
@@ -88,15 +90,20 @@ export function createHttp({ env = {}, secrets = [], timeoutMs = 60_000, retryDe
         /** Reads retry on rate limits and server errors; writes never do unless the caller says they are idempotent. */
         async request(method, url, options = {}) {
             const attempts = method === 'GET' || options.idempotent ? 3 : 1
+            const left = () => (options.deadline ?? Infinity) - Date.now()
             for (let attempt = 1; ; attempt++) {
                 try {
                     return await once(method, url, options)
                 } catch (error) {
                     const again = error.kind === 'ambiguous' || error.status === 429
-                    if (attempt >= attempts || !again) throw error
-                    await sleep(Math.min(error.retryAfter * 1000 || retryDelayMs * attempt, 60_000))
+                    if (attempt >= attempts || !again || left() <= 0) throw error
+                    await sleep(Math.min(error.retryAfter * 1000 || retryDelayMs * attempt, 60_000, left()))
                 }
             }
+        },
+        /** The same access for a limited time: `eachMs` for one request with its retries, and nothing after `deadline`. */
+        until(deadline, eachMs) {
+            return { ...this, request: (method, url, options) => this.request(method, url, { ...options, deadline: Math.min(deadline, Date.now() + eachMs) }) }
         },
         /** GET that answers undefined for "does not exist". */
         async find(url, options) {

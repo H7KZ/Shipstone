@@ -24,7 +24,9 @@
   CurseForge project id or CurseForge dependency slug.
 - `record` no longer writes the GitHub release. It could undo what a `publish` at the same time had written there, and
   the same file was then uploaded twice. The versions it needs are read from `supported-versions.json`.
-- `record` reads everything before it commits, so a run that stops is made up for the next night.
+- `record` commits last, after the stores and the issue, so a run that stops at any point is made up for the next night.
+  If a newer Minecraft version was recorded in between, use "Re-run failed jobs" instead.
+- A store that never answers delays the release by 3 minutes at most.
 - A local `publish` tagged the head of the default branch instead of the commit it was built from, and skipped
   `requiredChecks` without a word.
 - A release file whose upload was cut off no longer stops `verify`.

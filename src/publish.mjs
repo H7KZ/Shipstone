@@ -17,6 +17,8 @@ import { manualIssue } from './manual.mjs'
 import { isUnclear, labels, releaseType } from './platforms/common.mjs'
 
 export const SETTLE_MS = 10 * 60_000
+/** What one store may take to answer the questions before the release. */
+const ASK_MS = 3 * 60_000
 
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms))
 
@@ -244,7 +246,8 @@ function refusal(ctx, store, error) {
 /**
  * All stores at once, before the release exists: a refusal that is certain must not leave half a release behind.
  * Only a store that gives no clear answer now (down, rate limited) concerns itself alone: its turn comes later. Every
- * question is asked on its own, because one endpoint that is down must not hide what another says for certain.
+ * question is asked on its own, because one endpoint that is down must not hide what another says for certain. They are
+ * asked at the same time and within a limit, so a store that never answers does not hold the others up for long.
  */
 async function checkStores(ctx, artifacts, options) {
     const release = ctx.config.platforms.github ? await github.findRelease(ctx, ctx.tag) : undefined
@@ -255,32 +258,40 @@ async function checkStores(ctx, artifacts, options) {
     const asked = stale ? artifacts : await releasedFiles(ctx, artifacts.map((item) => ({ ...item })))
     const refused = []
     let trouble = false
-    for (const { artifact, file } of asked) {
-        const gameVersions = gameVersionsOf(ctx, artifact)
-        for (const store of storesFor(ctx, artifact, options)) {
-            if (sent[`${store.id}:${artifact.id}`]?.status === 'done') continue
-            if (!ctx.env[store.token]) {
-                refused.push(`${store.token} is not set`)
+    const askMs = options.askMs ?? ASK_MS
+    for (const store of STORES) {
+        const open = asked.filter(({ artifact }) => storesFor(ctx, artifact, options).includes(store) && sent[`${store.id}:${artifact.id}`]?.status !== 'done')
+        if (!open.length) continue
+        if (!ctx.env[store.token]) {
+            refused.push(`${store.token} is not set`)
+            continue
+        }
+        // No answer needs more than four requests one after the other (Hangar: sign in, newest version, its versions).
+        const brief = { ...ctx, http: ctx.http.until(Date.now() + askMs, askMs / 4) }
+        const answers = await Promise.allSettled([
+            async () => store.authorize?.(brief),
+            ...open.flatMap(({ artifact, file }) => {
+                const gameVersions = gameVersionsOf(ctx, artifact)
+                return [
+                    () => store.preflight(brief, artifact, gameVersions),
+                    () => keepsVersions(brief, store, artifact, gameVersions, options),
+                    async () => {
+                        const found = await store.find(brief, artifact, undefined, file)
+                        if (found.state === 'conflict') throw new Error(`${found.reason}: release a new version, or delete that one in the store`)
+                    },
+                ]
+            }),
+        ].map((question) => question()))
+        let unclear
+        for (const { reason: error } of answers.filter((a) => a.status === 'rejected')) {
+            if (isUnclear(error)) {
+                unclear ??= error
                 continue
             }
-            for (const question of [
-                () => store.authorize?.(ctx),
-                () => store.preflight(ctx, artifact, gameVersions),
-                () => keepsVersions(ctx, store, artifact, gameVersions, options),
-                async () => {
-                    const found = await store.find(ctx, artifact, undefined, file)
-                    if (found.state === 'conflict') throw new Error(`${found.reason}: release a new version, or delete that one in the store`)
-                },
-            ]) {
-                try {
-                    await question()
-                } catch (error) {
-                    if (isUnclear(error)) continue
-                    refused.push(refusal(ctx, store, error))
-                    trouble ||= Boolean(error.status)
-                }
-            }
+            refused.push(refusal(ctx, store, error))
+            trouble ||= Boolean(error.status)
         }
+        if (unclear) ctx.log(`${store.id}: no clear answer before the release, asked again when its turn comes: ${ctx.http.redact(unclear.message)}`)
     }
     if (!refused.length) return
     const begun = (release && !release.draft) || Object.values(sent).some((entry) => entry.status === 'done')

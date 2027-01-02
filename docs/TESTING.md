@@ -1,6 +1,6 @@
 # How it is tested
 
-`npm test` (`node --test "test/*.test.mjs"`; this is the count that counts, a plain `node --test` also lists the helper files): 261 tests, no network, no token. They run the real command line against a local mock of
+`npm test` (`node --test "test/*.test.mjs"`; this is the count that counts, a plain `node --test` also lists the helper files): 265 tests, no network, no token. They run the real command line against a local mock of
 every store (`test/mock.mjs`) and check the whole requests against schemas taken from the official Modrinth and Hangar
 specifications (`test/specs/extract.py`); unknown fields fail. The CurseForge and GitHub schemas are written by hand from
 their documentation.

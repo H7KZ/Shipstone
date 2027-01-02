@@ -80,6 +80,36 @@ for (const [name, [down, arrange, says]] of Object.entries(partly)) {
     })
 }
 
+test('a store that never answers holds the release up only for the time it is given', { timeout: 120_000 }, async (t) => {
+    const w = await setup(t)
+    w.mock.fault(/hangar\.papermc\.io/, 'hang', 999)
+    const original = globalThis.fetch
+    let first
+    let released
+    t.mock.method(globalThis, 'fetch', (url, init) => {
+        if (String(url).includes('hangar.papermc.io')) first ??= Date.now()
+        if (init?.method === 'POST' && String(url).endsWith('/releases')) released = Date.now()
+        return original(url, init)
+    })
+    // Without a limit: eight questions or so, each three times two seconds.
+    const run = await w.cli(['publish'], { timeoutMs: 2000, askMs: 400 })
+    assert.equal(run.code, 1)
+    assert.ok(released - first < 10_000, `${released - first} ms`)
+    assert.deepEqual(stored(w.store), { modrinth: 1, hangar: 0, curseforge: 1 })
+    assert.match(run.text, /^hangar: no clear answer before the release/m)
+})
+
+for (const name of ['Hangar does not know a Minecraft version', 'Hangar has this version with another file']) {
+    test(`a sign-in that never answers does not use up the time in which ${name}`, { timeout: 120_000 }, async (t) => {
+        const w = await setup(t, { files: VERSIONS('26.3', '26.4') })
+        const [arrange, says] = certain[name]
+        arrange(w)
+        w.mock.fault(/authenticate/, 'hang', 999)
+        await assert.rejects(w.cli(['publish'], { askMs: 8000 }), says)
+        assert.equal(w.store.github.releases.length, 0)
+    })
+}
+
 test('a project only its owner sees is not called missing while the sign-in is down', async (t) => {
     const w = await setup(t)
     w.store.missing.add('/api/v1/projects/MyPlugin')
@@ -344,8 +374,8 @@ for (const [what, read] of [['the side branches', /matching-refs/], ['the newest
     })
 }
 
-/** Runs publish with the process "dying" at its n-th write: that one and everything after it get no answer. */
-async function dying(w, t, n, reaches) {
+/** Runs a command, publish by default, with the process "dying" at its n-th write: that one and everything after it get no answer. */
+async function dying(w, t, n, reaches, argv = ['publish']) {
     const original = globalThis.fetch
     let seen = 0
     const mocked = t.mock.method(globalThis, 'fetch', async (url, init) => {
@@ -357,7 +387,7 @@ async function dying(w, t, n, reaches) {
         if (seen === n) throw new TypeError('the process is gone')
         return answer
     })
-    await w.cli(['publish']).catch(() => {})
+    await w.cli(argv).catch(() => {})
     mocked.mock.restore()
     return seen >= n
 }
@@ -378,6 +408,28 @@ test('wherever a run dies, the reruns send nothing twice', { timeout: 300_000 },
                 w.mock.close()
                 if (!died) break
             }
+        }
+    }
+})
+
+test('wherever record dies, the next night makes up for it', { timeout: 300_000 }, async (t) => {
+    for (const reaches of [false, true]) {
+        for (let n = 1; ; n++) {
+            const w = await setup(t)
+            w.store.fill['26.4'] = 'STABLE'
+            assert.equal((await w.cli(['publish'])).code, 0)
+            const died = await dying(w, t, n, reaches, record('26.4'))
+            // The next night looks at the branch as it is now.
+            write(w.root, 'supported-versions.json', w.store.github.files['supported-versions.json'])
+            if (JSON.parse((await w.cli(['detect'])).text).candidates.length) await w.cli(record('26.4'))
+            const where = `write ${n}, ${reaches ? 'after' : 'before'} it arrived`
+            assert.deepEqual(JSON.parse(w.store.github.files['supported-versions.json']).declared, ['26.3', '26.4'], where)
+            assert.deepEqual(w.store.modrinth.versions[0].game_versions, ['26.3', '26.4'], where)
+            assert.deepEqual(w.store.curseforge.updates.at(-1)?.gameVersions, [1006, 1007], where)
+            // Hangar is left to a person, who has to hear of it.
+            assert.equal(w.store.github.issues.filter((i) => i.body.includes('watch-26.4')).length, 1, where)
+            w.mock.close()
+            if (!died) break
         }
     }
 })

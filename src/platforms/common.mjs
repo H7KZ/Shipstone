@@ -31,19 +31,12 @@ export const unclear = (message) => Object.assign(new Error(message), { kind: 'a
 /** No clear answer now: down, unreadable or rate limited. Anything else is certain. */
 export const isUnclear = (error) => error.kind === 'ambiguous' || error.status === 429
 
-/** Asks every question, so that one without an answer does not hide a certain refusal behind it. */
+/** Asks every question at once, so that one without an answer neither hides a certain refusal nor takes its time. */
 export async function askAll(...questions) {
-    const answers = []
-    const failed = []
-    for (const question of questions) {
-        try {
-            answers.push(await question())
-        } catch (error) {
-            failed.push(error)
-        }
-    }
+    const asked = await Promise.allSettled(questions.map(async (question) => question()))
+    const failed = asked.filter((a) => a.status === 'rejected').map((a) => a.reason)
     if (failed.length) throw failed.find((error) => !isUnclear(error)) ?? failed[0]
-    return answers
+    return asked.map((a) => a.value)
 }
 
 /** Where the Minecraft versions of an artifact are written, for a message that says what to change. */

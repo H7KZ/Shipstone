@@ -106,13 +106,13 @@ export async function setup(t, { config = {}, files = {}, version = '1.2.0', loc
 
     const env = { ...TOKENS, SHIPSTONE_MOCK: mock.url, GITHUB_REF_NAME: 'main', ...(actions ? ACTIONS : {}) }
     const output = []
-    const cli = async (argv, { extraEnv = {}, settleMs = 0, timeoutMs = 15_000, checksPollMs } = {}) => {
+    const cli = async (argv, { extraEnv = {}, settleMs = 0, timeoutMs = 15_000, checksPollMs, askMs } = {}) => {
         output.length = 0
         const code = await run(['--root', root, ...argv], {
             env: { ...env, ...extraEnv },
             log: (line) => output.push(line),
             httpOptions: { timeoutMs, retryDelayMs: 5 },
-            publishDefaults: { lookDelayMs: 1, retryDelayMs: 1, settleMs, checksPollMs },
+            publishDefaults: { lookDelayMs: 1, retryDelayMs: 1, settleMs, checksPollMs, askMs },
         })
         return { code, text: output.join('\n') }
     }
