@@ -1,4 +1,5 @@
-# Copy to .github/workflows/minecraft-versions.yml. Replace SHIPSTONE_SHA with the commit you reviewed.
+# Copy to .github/workflows/minecraft-versions.yml. Replace SHIPSTONE_SHA with the commit you reviewed
+# and "main" in the job "record" with your default branch.
 # A new Minecraft version is noticed, the newest release is tested on it, and only a green run is listed.
 # The one thing to write yourself: scripts/test-minecraft-version.sh in your repository. It gets MC_VERSION and
 # PAPER_BUILD, exits 0 when the plugin works, 75 when it cannot be tested yet, and anything else when it does not work.
@@ -70,7 +71,7 @@ jobs:
 
   record:
     needs: [detect, test]
-    if: ${{ !cancelled() && needs.detect.outputs.any == 'true' && needs.detect.outputs.tag != '' }}
+    if: ${{ !cancelled() && github.ref == 'refs/heads/main' && needs.detect.outputs.any == 'true' && needs.detect.outputs.tag != '' }}
     strategy:
       fail-fast: false
       max-parallel: 1

@@ -1,4 +1,4 @@
-# Copy to .github/workflows/release.yml and adjust the three marked places: the branch, the build and the jar path.
+# Copy to .github/workflows/release.yml and adjust the marked places: the branch (twice), the build and the jar path.
 # Replace SHIPSTONE_SHA with the full commit of the Shipstone release you reviewed.
 #
 # Merging the release pull request releases. For one approval click instead, add a required reviewer to the
@@ -38,6 +38,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+          persist-credentials: false
       - uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: prepare
@@ -48,11 +49,15 @@ jobs:
 
   gate:
     name: Is there a release to make?
+    # A run started by hand on another branch releases nothing: every later job needs this one.
+    if: github.ref == 'refs/heads/main' # <- your default branch
     runs-on: ubuntu-latest
     outputs:
       release: ${{ steps.status.outputs.release }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
       - id: status
         uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
@@ -171,6 +176,8 @@ jobs:
         uses: H7KZ/Shipstone@SHIPSTONE_SHA
         with:
           command: verify
+          # CurseForge cannot be asked about mods, so there this step is red until you add two lines to "args":
+          # "--unchecked" and "allow". Bukkit plugins do not need it.
           args: |
             --wait
             10

@@ -8,6 +8,7 @@ import { createHttp } from '../src/http.mjs'
 import { checkJar } from '../src/jar.mjs'
 import { bbcode } from '../src/render.mjs'
 import { readState, writeState } from '../src/github.mjs'
+import { VERSION } from '../src/brand.mjs'
 import { setup, zip } from './helpers.mjs'
 
 test('only the known hosts are ever called, only over https', async () => {
@@ -85,6 +86,39 @@ test('the action entry runs the command line and writes outputs', async (t) => {
     execFileSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.org', 'commit', '-qm', 'feat: first'], { cwd: root })
     assert.match(run(), /next: 1\.2\.0/)
     assert.match(readFileSync(out, 'utf8'), /^next=1\.2\.0$/m)
+})
+
+const text = (file) => readFileSync(new URL(file, import.meta.url), 'utf8').replace(/\r\n/g, '\n')
+/** The jobs of a workflow by id; enough of YAML for files of our own. */
+const jobs = (file) => Object.fromEntries(text(file).split('\njobs:\n')[1].split(/\n(?=  [\w-]+:\n)/).map((job) => [/^\s*([\w-]+):/.exec(job)[1], job]))
+
+test('a run started by hand on another branch neither publishes nor records', () => {
+    const MAIN = "github.ref == 'refs/heads/main'"
+    const release = jobs('../templates/release.yml')
+    assert.ok(release.gate.includes(`\n    if: ${MAIN}`))
+    assert.match(release.build, /needs: gate\n    if: needs\.gate\.outputs\.release == 'true'/)
+    assert.match(release.publish, /needs\.build\.result == 'success'/)
+    const versions = jobs('../templates/versions.yml')
+    assert.ok(versions.record.includes(MAIN))
+    assert.ok(jobs('../templates/weekly.yml').sync.includes(MAIN))
+})
+
+test('no checkout in a template or workflow leaves a credential behind', () => {
+    for (const file of ['../templates/release.yml', '../templates/weekly.yml', '../templates/versions.yml', '../.github/workflows/ci.yml', '../.github/workflows/release.yml']) {
+        const steps = text(file).split(/\n *(?:# *)?- (?=uses:|name:|id:|if:|run:)/).filter((step) => step.includes('actions/checkout@'))
+        assert.ok(steps.length, file)
+        for (const step of steps) assert.match(step, /persist-credentials: false/, `${file}: ${step}`)
+    }
+})
+
+test('a release of Shipstone itself: tag on main, the version in the code, tests without write access', () => {
+    assert.equal(JSON.parse(text('../package.json')).version, VERSION)
+    const { test: tests, release } = jobs('../.github/workflows/release.yml')
+    assert.match(tests, /git merge-base --is-ancestor "\$GITHUB_SHA" origin\/main/)
+    assert.match(tests, /"v\$version" = "\$GITHUB_REF_NAME"/)
+    assert.doesNotMatch(tests, /contents: write/)
+    assert.match(release, /needs: test/)
+    assert.doesNotMatch(release, /node --test/)
 })
 
 test('every template and workflow pins actions to a full commit', () => {
