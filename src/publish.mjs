@@ -269,6 +269,7 @@ async function checkStores(ctx, artifacts, options) {
         // No answer needs more than four requests one after the other (Hangar: sign in, newest version, its versions).
         const brief = { ...ctx, http: ctx.http.until(Date.now() + askMs, askMs / 4) }
         const answers = await Promise.allSettled([
+            // Hangar and CurseForge need no question of their own: another one shows the token already.
             async () => store.authorize?.(brief),
             ...open.flatMap(({ artifact, file }) => {
                 const gameVersions = gameVersionsOf(ctx, artifact)

@@ -62,7 +62,7 @@ MUTATIONS.push(
     ['a refused token is ignored', 'src/publish.mjs', 'if (isUnclear(error)) {', 'if (isUnclear(error) || error.status) {'],
     ['a missing token is ignored', 'src/publish.mjs', 'refused.push(`${store.token} is not set`)\n', '\n'],
     ['Modrinth is not asked about the token', 'src/platforms/modrinth.mjs', 'await ctx.http.request(\'GET\', `${API}/user`, { headers: auth(ctx) })', ''],
-    ['Hangar is not asked about the key', 'src/platforms/hangar.mjs', 'async authorize(ctx) {\n        await session(ctx)', 'async authorize(ctx) {'],
+    ['Hangar is not asked about the key', 'src/platforms/hangar.mjs', 'find: (ctx, artifact, plan, file) => reading(ctx, ', 'find: (ctx, artifact, plan, file) => ((_, ask) => ask({}))(ctx, '],
     ['polling never slows down', 'src/gate.mjs', 'Math.min(ms * 1.5, Math.max(ms, 120_000))', 'ms'],
     ['CI publishes without the GitHub state', 'src/publish.mjs', 'if (ctx.env.CI || ctx.env.GITHUB_ACTIONS) throw', 'if (false) throw'],
 )

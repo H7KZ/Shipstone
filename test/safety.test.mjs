@@ -110,6 +110,17 @@ for (const name of ['Hangar does not know a Minecraft version', 'Hangar has this
     })
 }
 
+test('a different file that shows only after the release is out is not uploaded over', async (t) => {
+    const w = await setup(t)
+    w.store.modrinth.versions.push(other)
+    // Both questions about the versions, three tries each, get no answer; the look right before the upload does.
+    w.mock.fault(/GET api\.modrinth\.com\/v2\/project\/my-plugin\/version$/, '500-before', 6)
+    const run = await w.cli(['publish'])
+    assert.equal(run.code, 1)
+    assert.match(run.text, /^modrinth:plugin: failed - version 1\.2\.0 already exists with a different file$/m)
+    assert.equal(w.mock.uploads('modrinth').length, 0)
+})
+
 test('a project only its owner sees is not called missing while the sign-in is down', async (t) => {
     const w = await setup(t)
     w.store.missing.add('/api/v1/projects/MyPlugin')
